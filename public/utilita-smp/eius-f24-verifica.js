@@ -9,7 +9,7 @@ const stage=name=>{stages.forEach(b=>{let a=b.dataset.stage===name;b.classList.t
 stages.forEach(x=>x.onclick=()=>stage(x.dataset.stage));
 $('f24-go-review').onclick=()=>stage('review');$('f24-go-pdf').onclick=()=>stage('pdf');$('f24-go-tele').onclick=()=>{check();stage('tele')};$('f24-back-review').onclick=()=>stage('review');
 const blank=()=>({section:'Erario',code:'',ref:'',year:'',extra:'',debit:'0,00',credit:'0,00'});
-function render(){ $('f24-rows').innerHTML=rows.map((r,i)=>`<tr data-row="${i}"><td><select data-k="section">${formats.map(s=>`<option value="${h(s)}" ${r.section===s?'selected':''}>${h(s)}</option>`).join('')}</select></td><td><input data-k="code" value="${h(r.code)}"></td><td><input data-k="ref" value="${h(r.ref)}" title="Erario: rateazione; Regioni: regione|rateazione; IMU: comune|rateazione"></td><td><input data-k="year" value="${h(r.year)}"></td><td><input data-k="extra" value="${h(r.extra||'')}" title="INPS: sede|matricola"></td><td><input data-k="debit" class="f24-money" inputmode="decimal" value="${h(r.debit)}"></td><td><input data-k="credit" class="f24-money" inputmode="decimal" value="${h(r.credit)}"></td><td><button class="f24-btn secondary" type="button" data-delete="${i}">×</button></td></tr>`).join('');}
+function render(){ $('f24-rows').innerHTML=rows.map((r,i)=>`<tr data-row="${i}"><td><select data-k="section">${formats.map(s=>`<option value="${h(s)}" ${r.section===s?'selected':''}>${h(s)}</option>`).join('')}</select></td><td><input data-k="code" value="${h(r.code)}"></td><td><input data-k="ref" value="${h(r.ref)}" title="Erario: rateazione; Regioni: regione|rateazione; IMU: codice comune; CCIAA: sigla provincia (es. VT)"></td><td><input data-k="year" value="${h(r.year)}"></td><td><input data-k="extra" value="${h(r.extra||'')}" title="INPS: sede|matricola"></td><td><input data-k="debit" class="f24-money" inputmode="decimal" value="${h(r.debit)}"></td><td><input data-k="credit" class="f24-money" inputmode="decimal" value="${h(r.credit)}"></td><td><button class="f24-btn secondary" type="button" data-delete="${i}">×</button></td></tr>`).join('');}
 function sync(){rows=[...$('f24-rows').querySelectorAll('tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-k]')].map(e=>[e.dataset.k,e.value])));}
 $('f24-add').onclick=()=>{sync();rows.push(blank());render()};
 $('f24-rows').addEventListener('click',e=>{let b=e.target.closest('button[data-delete]');if(!b)return;sync();rows.splice(Number(b.dataset.delete),1);render()});
@@ -32,7 +32,7 @@ function check(){
  const allowed=valid&&!overs.length;
  const messages=[`Righe: ${rows.length} · Debiti: ${C.money(deb)} € · Crediti: ${C.money(cr)} € · Saldo attuale: ${C.money(balance)} €`];
  if(!declared)messages.push('Saldo PDF originale non disponibile: controlla il modello prima della generazione.');
- else if(diff!==0)messages.push(`AVVISO NON BLOCCANTE: il saldo attuale differisce dal PDF originale di ${C.money(diff/100)} €. È possibile aggiungere tributi o compensazioni.`);
+ else if(diff!==0)messages.push(`ATTENZIONE: il saldo attuale differisce dal PDF originale di ${C.money(diff/100)} €. Verifica se mancano righe o importi; se la differenza deriva da modifiche volontarie, controlla il nuovo saldo.`);
  else messages.push('Saldo coincidente con il PDF originale.');
  if(overs.length)messages.push('ERRORE BLOCCANTE: troppe righe per il singolo F24 ordinario: '+overs.join(', ')+'.');
  if(!valid)messages.push('ERRORE BLOCCANTE: righe mancanti, importi non validi o saldo finale negativo.');
@@ -47,12 +47,12 @@ $('f24-pdf').onchange=async e=>{let file=e.target.files?.[0];if(!file)return;con
  try{if(!window.pdfjsLib)throw Error('PDF.js non disponibile');let doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise,items=[],txt=[];
  for(let i=1;i<=doc.numPages;i++){let p=await doc.getPage(i),tc=await p.getTextContent({normalizeWhitespace:true});for(let t of tc.items){if(!t.str||!t.str.trim())continue;items.push({str:t.str.trim(),x:t.transform[4],y:p.view[3]-t.transform[5]-7,page:i});txt.push(t.str.trim());}}
  if(items.length<10)throw Error('PDF privo di testo digitale sufficiente');
- rows=C.parseGeometry(items);pdfText=txt.join(' ');render();check();
- let date=pdfText.match(/Scadenza\s*(\d{2})\/(\d{2})\/(\d{4})/i);if(date)$('f24-date').value=`${date[3]}-${date[2]}-${date[1]}`;
- let hd=C.extractHeader(items);if(hd.cf)$('f24-cf').value=hd.cf;if(hd.name)$('f24-name').value=hd.name;if(hd.balance)$('f24-declared').value=hd.balance;
+ rows=C.parseGeometry(items);pdfText=txt.join(' ');render();
+ const date=C.extractPaymentDate(items,pdfText);$('f24-date').value=date;
+ let hd=C.extractHeader(items);$('f24-cf').value=hd.cf||'';$('f24-name').value=hd.name||'';$('f24-declared').value=hd.balance||'';check();
  const domicile=C.extractDomicile(items);$('f24-city').value=domicile.city||'';$('f24-prov').value=domicile.province||'';$('f24-address').value=domicile.address||'';
 
- s.textContent=`PDF letto: ${doc.numPages} pagine, ${items.length} frammenti di testo; ${rows.length} righe individuate. Domicilio rilevato: ${domicile.city||'NON RICONOSCIUTO'} / ${domicile.province||'—'} / ${domicile.address||'NON RICONOSCIUTO'}. ${rows.length?'Controlla tutti i campi prima di procedere.':'Layout non riconosciuto: usa aggiunta manuale delle righe.'}`;
+ s.textContent=`PDF letto: ${doc.numPages} pagine, ${items.length} frammenti di testo; ${rows.length} righe individuate. Data versamento: ${date||'NON RICONOSCIUTA (verifica e inserisci manualmente)'}. Domicilio rilevato: ${domicile.city||'NON RICONOSCIUTO'} / ${domicile.province||'—'} / ${domicile.address||'NON RICONOSCIUTO'}. ${rows.length?'Controlla tutti i campi prima di procedere.':'Layout non riconosciuto: usa aggiunta manuale delle righe.'}`;
  $('f24-go-review').disabled=false;
  }catch(err){s.textContent='Errore: '+err.message;s.classList.add('err');}
 };

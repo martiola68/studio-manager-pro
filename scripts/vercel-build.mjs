@@ -55,6 +55,7 @@ const patches = [
   "scripts/patch-master-password-disable-confirm-cleanup.mjs",
   "scripts/patch-menu-accessi-telematici.mjs",
   "scripts/prepare-utilita-smp.mjs",
+  "scripts/test-utilita-smp.mjs",
   "scripts/patch-pratiche-nomina-organo-controllo.mjs",
   "scripts/patch-pratiche-nomina-organo-docx.mjs",
   "scripts/fix-pratiche-nomina-persistence-docx.mjs",

@@ -15,6 +15,15 @@ G.money=mny;G.parse=parse;
 G.readF24A0=bytes=>{let lines=[];let start=0;for(let i=0;i<bytes.length;i++){if(bytes[i]===10){if(i===0||bytes[i-1]!==13)throw Error('Terminatori CRLF mancanti');lines.push(bytes.slice(start,i-1));start=i+1;}}if(start!==bytes.length)throw Error('Terminatore finale CRLF mancante');if(!lines.length||!lines.every(v=>v.length===1898))throw Error('Record non lunghi 1898 byte + CRLF');let types=lines.map(r=>String.fromCharCode(r[0]));if(types[0]!=='A'||types[1]!=='M'||types.at(-1)!=='Z'||!types.slice(2,-1).every(x=>x==='V'))throw Error('Sequenza dei record errata');let dec=new TextDecoder('windows-1252');let out=lines.map(x=>dec.decode(x));if(out[0].slice(15,20)!=='F24A0')throw Error('Codice fornitura diverso da F24A0');return out;};
 G.encode=s=>{let bytes=new Uint8Array(s.length);for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);if(c>127)throw Error('Caratteri non rappresentabili nel tracciato ASCII: usa lettere prive di accenti');bytes[i]=c;}return bytes;};
 const getMoney=(tokens,min,max)=>{let t=tokens.filter(o=>o.x>=min&&o.x<max).sort((a,b)=>a.x-b.x).map(o=>String(o.str).trim()).filter(v=>/\d/.test(v));if(!t.length)return 0;let last=t.at(-1),first=t.slice(0,-1).join('').replace(/\./g,'');if(t.length>=2&&/^\d{2}$/.test(last)&&/^\d+$/.test(first))return Number(first)+Number(last)/100;let text=t.join('');return Number.isFinite(parse(text))?parse(text):0;};
+const joinRef=(a,b)=>[a,b].filter(Boolean).join('|');
+const isCamerale=code=>/^(3850|3851|3852)$/.test(String(code));
+const normalizeLocalRef=(code,ref)=>{
+ const [raw='',rate='']=String(ref||'').trim().toUpperCase().split('|');
+ const ente=raw.replace(/\s/g,'');
+ return joinRef(ente,rate.trim());
+};
+G.isCamerale=isCamerale;
+G.normalizeLocalRef=normalizeLocalRef;
 const group=(items)=>{let groups=[];const sorted=items.filter(it=>it.str&&it.str.trim()).sort((a,b)=>a.page-b.page||a.y-b.y||a.x-b.x);for(const token of sorted){let g=groups.find(g=>g.page===token.page && Math.abs(g.y-token.y)<2.7);if(!g){g={page:token.page,y:token.y,ts:[]};groups.push(g);}g.ts.push(token);}return groups;};
 G.parseGeometry=items=>{
  const groups=group(items), found=[];
@@ -30,12 +39,55 @@ G.parseGeometry=items=>{
  let v={section,code,ref:'',year:'',debit:mny(debit),credit:mny(credit),extra:''};
  if(section==='Erario'){v.ref=value(218,275).replace(/\s/g,'');v.year=value(272,312).replace(/\s/g,'');}
  if(section==='INPS'){v.ref=value(87,208).replace(/\s/g,'');v.year=value(218,270).replace(/\s/g,'');v.extra=value(0,49).replace(/\s/g,'')+'|'+v.ref;}
- if(section==='Regioni'){v.ref=value(0,76).replace(/\s/g,'')+'|'+value(218,275).replace(/\s/g,'');v.year=value(272,312).replace(/\s/g,'');}
- if(section==='IMU / locali'){v.ref=value(0,70).replace(/\s/g,'')+'|'+value(218,275).replace(/\s/g,'');v.year=value(272,312).replace(/\s/g,'');}
+ if(section==='Regioni'){v.ref=joinRef(value(0,76).replace(/\s/g,''),value(218,272).replace(/\s/g,''));v.year=value(272,312).replace(/\s/g,'');}
+ if(section==='IMU / locali'){v.ref=normalizeLocalRef(code,joinRef(value(0,70).replace(/\s/g,''),value(218,272).replace(/\s/g,'')));v.year=value(272,312).replace(/\s/g,'');}
  found.push(v);
  }
  return found;
 };
+/* Data del versamento: si cercano esclusivamente date associate alle etichette del pagamento,
+   non date anagrafiche o anni dei tributi. Supporta caselle PDF separate e date compatte. */
+G.extractPaymentDate=(items,text='')=>{
+ const iso=(d,m,y)=>{d=Number(d);m=Number(m);y=Number(y);if(y<1900||y>2100||m<1||m>12||d<1||d>31)return '';const z=new Date(Date.UTC(y,m-1,d));return z.getUTCDate()===d&&z.getUTCMonth()===m-1?String(y)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';};
+ const dates=s=>{
+   const out=[];let m;
+   const re=/(?<!\d)(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4})(?!\d)/g;
+   while((m=re.exec(s))) {const d=iso(m[1],m[2],m[3]);if(d)out.push(d);}
+   const spaced=/(?<!\d)(\d{2})\s+(\d{2})\s+(\d{4})(?!\d)/g;
+   while((m=spaced.exec(s))) {const d=iso(m[1],m[2],m[3]);if(d)out.push(d);}
+   const compact=/(?<!\d)(\d{2})(\d{2})(\d{4})(?!\d)/g;
+   while((m=compact.exec(s))) {const d=iso(m[1],m[2],m[3]);if(d)out.push(d);}
+   return [...new Set(out)];
+ };
+ const label=/(?:data\s*(?:di\s+|del\s+|di\s+effettivo\s+)?(?:versamento|pagamento)|scadenza(?:\s+(?:del\s+)?versamento)?)/i;
+ const direct=String(text||'').match(new RegExp(label.source+'\\s*[:\\-]?\\s*(\\d{1,2}\\s*[\\/.\\-]\\s*\\d{1,2}\\s*[\\/.\\-]\\s*\\d{4}|\\d{2}\\s+\\d{2}\\s+\\d{4}|\\d{8})(?!\\d)','i'));
+ if(direct){const d=dates(direct[1]);if(d.length===1)return d[0];}
+ const rows=group(items);
+ const candidates=[];
+ for(const row of rows){
+   const t=[...row.ts].sort((a,b)=>a.x-b.x);
+   const line=t.map(v=>v.str).join(' ');
+   const explicit=label.test(line);
+   const bottomDate=row.y>=600&&/\bdata\b/i.test(line)&&!/\bnascita\b/i.test(line);
+   if(!explicit&&!bottomDate)continue;
+   const anchor=t.find(v=>/data|scadenza/i.test(v.str));
+   if(!anchor)continue;
+   const inline=dates(line.replace(/^.*?(?:versamento|pagamento|scadenza|data)\s*[:\-]?/i,''));
+   if(inline.length===1)candidates.push({date:inline[0],score:explicit?0:10});
+   for(const near of rows.filter(r=>r.page===row.page&&Math.abs(r.y-row.y)<=14)){
+      const digits=near.ts.filter(v=>v.x>=anchor.x-5&&v.x<=anchor.x+220&&/^[\d\s\/.\-]+$/.test(v.str.trim())).sort((a,b)=>a.x-b.x);
+      let value=digits.map(v=>v.str.trim()).join(' ');
+      let found=dates(value);
+      if(!found.length&&digits.length>=3&&digits.length<=8){const compact=digits.map(v=>v.str.replace(/\D/g,'')).join('');if(compact.length===8)found=dates(compact);}
+      if(found.length===1)candidates.push({date:found[0],score:(explicit?1:11)+Math.abs(near.y-row.y)});
+   }
+ }
+ candidates.sort((a,b)=>a.score-b.score);
+ if(!candidates.length)return '';
+ const best=candidates.filter(c=>c.score===candidates[0].score);
+ return new Set(best.map(c=>c.date)).size===1?best[0].date:'';
+};
+
 const NUM_META = [[18, 8], [94, 11], [129, 4], [133, 15], [148, 15], [187, 4], [191, 15], [206, 15], [245, 4], [249, 15], [264, 15], [303, 4], [307, 15], [322, 15], [361, 4], [365, 15], [380, 15], [419, 4], [423, 15], [438, 15], [453, 15], [468, 15], [484, 15], [499, 4], [524, 6], [530, 6], [536, 15], [551, 15], [566, 4], [591, 6], [597, 6], [603, 15], [618, 15], [633, 4], [658, 6], [664, 6], [670, 15], [685, 15], [700, 4], [725, 6], [731, 6], [737, 15], [752, 15], [767, 15], [782, 15], [798, 15], [813, 2], [823, 4], [827, 15], [842, 15], [857, 2], [867, 4], [871, 15], [886, 15], [901, 2], [911, 4], [915, 15], [930, 15], [945, 2], [955, 4], [959, 15], [974, 15], [989, 15], [1004, 15], [1020, 15], [1057, 1], [1058, 1], [1059, 1], [1060, 1], [1061, 3], [1064, 15], [1087, 4], [1091, 15], [1106, 15], [1125, 1], [1126, 1], [1127, 1], [1128, 1], [1129, 3], [1132, 15], [1155, 4], [1159, 15], [1174, 15], [1193, 1], [1194, 1], [1195, 1], [1196, 1], [1197, 3], [1200, 15], [1223, 4], [1227, 15], [1242, 15], [1261, 1], [1262, 1], [1263, 1], [1264, 1], [1265, 3], [1268, 15], [1291, 4], [1295, 15], [1310, 15], [1325, 15], [1340, 15], [1356, 15], [1371, 5], [1376, 8], [1384, 2], [1386, 6], [1393, 15], [1408, 15], [1423, 5], [1428, 8], [1436, 2], [1438, 6], [1445, 15], [1460, 15], [1475, 5], [1480, 8], [1488, 2], [1490, 6], [1497, 15], [1512, 15], [1527, 15], [1542, 15], [1558, 15], [1573, 4], [1586, 9], [1595, 6], [1601, 6], [1607, 15], [1622, 15], [1646, 9], [1655, 6], [1661, 6], [1667, 15], [1682, 15], [1697, 15], [1712, 15], [1728, 15], [1793, 15], [1808, 8]];
 G.extractHeader=items=>{
  // Alcuni PDF F24 scrivono ogni carattere del CF in una casella PDF separata.
@@ -145,7 +197,7 @@ const createV=(rows,cf,date)=>{
      const [reg,rate]=(x.ref||'').split('|');if(!/^\d{1,2}$/.test(reg||''))throw Error(`Regioni riga ${i+1}: codice regione mancante`);
      set(v,pos,2,reg,'NU');set(v,pos+2,4,x.code);set(v,pos+6,4,rate||'');set(v,pos+10,4,x.year||'0','NU');
    }else if(section==='IMU / locali'){
-     const [comune,rate]=(x.ref||'').split('|');if(!/^[A-Z]\d{3}$/.test((comune||'').toUpperCase()))throw Error(`IMU riga ${i+1}: codice comune mancante`);
+     const [comune,rate]=normalizeLocalRef(x.code,x.ref).split('|');if(isCamerale(x.code)?!(/^[A-Z]{2}$/.test(comune||'')):!(/^[A-Z]\d{3}$/.test(comune||'')))throw Error(`Tributi locali riga ${i+1}: ${isCamerale(x.code)?'sigla provincia CCIAA (2 lettere)':'codice catastale comune (4 caratteri)'} non valido`);
      set(v,pos,4,comune);set(v,pos+26,4,x.code);set(v,pos+30,4,rate||'');set(v,pos+34,4,x.year||'0','NU');
    }else throw Error(`${section}: generazione non ancora supportata per questa sezione`);
    set(v,pos+c.debOff,15,String(d),'NU');set(v,pos+c.credOff,15,String(cr),'NU');
@@ -222,8 +274,8 @@ G.decodeF24A0=bytes=>{
    let code='',ref='',year='',extra='';
    if(spec.name==='Erario'){code=f(v,p,4);ref=f(v,p+20,4);year=f(v,p+24,4);}
    if(spec.name==='INPS'){code=f(v,p+4,4);ref=f(v,p+8,17);year=f(v,p+25,6);extra=f(v,p,4)+'|'+ref;}
-   if(spec.name==='Regioni'){code=f(v,p+2,4);ref=f(v,p,2)+'|'+f(v,p+6,4);year=f(v,p+10,4);}
-   if(spec.name==='IMU / locali'){code=f(v,p+26,4);ref=f(v,p,4)+'|'+f(v,p+30,4);year=f(v,p+34,4);}
+   if(spec.name==='Regioni'){code=f(v,p+2,4);ref=joinRef(f(v,p,2),f(v,p+6,4));year=f(v,p+10,4);}
+   if(spec.name==='IMU / locali'){code=f(v,p+26,4);ref=normalizeLocalRef(code,joinRef(f(v,p,4),f(v,p+30,4)));year=f(v,p+34,4);}
    if(spec.name==='INAIL'){code=f(v,p+36,6);ref=f(v,p,5);year=f(v,p+10,6);}
    if(spec.name==='Altri enti'){code=f(v,p+4,9);ref=f(v,p,4);year=f(v,p+13,6);}
    rows.push({section:spec.name,code,ref,year,extra,debit:mny(deb),credit:mny(cr)});
