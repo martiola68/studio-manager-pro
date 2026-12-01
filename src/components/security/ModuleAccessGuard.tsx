@@ -19,7 +19,7 @@ const MODULI: Array<{ modulo: ModuloLicenza; label: string; prefixes: string[] }
   {
     modulo: "controllo_gestione",
     label: "Controllo di gestione",
-    prefixes: ["/controllo-gestione"],
+    prefixes: ["/controllo-gestione", "/utilita/indici"],
   },
 ];
 

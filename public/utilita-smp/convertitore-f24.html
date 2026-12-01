@@ -58,11 +58,11 @@
 <div class="f24-controls"><button class="f24-btn" disabled="" id="f24-go-review" type="button">Controlla i dati estratti →</button></div>
 </section>
 <section class="f24-stage" data-screen="review" hidden="">
-<div class="f24-slab"><h2>Identificazione della delega</h2><div class="f24-grid">
-<label class="f24-field">Denominazione / contribuente <input autocomplete="off" id="f24-name" placeholder="Ragione sociale"/></label>
-<label class="f24-field">Codice fiscale del contribuente <input autocomplete="off" id="f24-cf" maxlength="16" placeholder="Codice fiscale"/></label>
-<label class="f24-field">Data versamento <input id="f24-date" type="date"/></label>
-<label class="f24-field">Saldo del PDF originale (€) — solo confronto <input id="f24-declared" inputmode="decimal" placeholder="0,00"/></label>
+<div class="f24-slab"><h2>Identificazione della delega</h2><div class="f24-grid f24-identification">
+<label class="f24-field field-name">Denominazione / contribuente <input autocomplete="off" id="f24-name" placeholder="Ragione sociale"/></label>
+<label class="f24-field field-cf">Codice fiscale del contribuente <input autocomplete="off" id="f24-cf" maxlength="16" placeholder="Codice fiscale"/></label>
+<label class="f24-field field-date">Data versamento <input id="f24-date" type="date"/></label>
+<label class="f24-field field-money">Saldo del PDF originale (€) — solo confronto <input id="f24-declared" inputmode="decimal" placeholder="0,00"/></label>
 </div></div>
 <div class="f24-slab"><h2>Righe del modello</h2><p class="f24-aux">La lettura automatica è indicativa e dipende dall'impaginazione del PDF. Controlla ogni sezione, i codici tributo e i segni degli importi prima di usare i dati.</p>
 <div class="f24-scroll"><table class="f24-table"><thead><tr><th>Sezione</th><th>Codice / causale</th><th>Riferimento / Comune / Provincia</th><th>Anno / periodo</th><th>Dettagli (INPS: sede|matricola)</th><th>Debito (€)</th><th>Credito (€)</th><th>Azioni</th></tr></thead><tbody id="f24-rows"></tbody></table></div>

@@ -25,7 +25,7 @@ export default function UtilitaPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {strumenti.map(s => {
             const Icon = s.icon;
-            const href = s.id === "bilancio" ? (hasModule("controllo_gestione") ? "/controllo-gestione/indici" : null) : s.file ? "/utilita?strumento=" + s.id : null;
+            const href = s.id === "bilancio" ? (hasModule("controllo_gestione") ? "/utilita/indici" : null) : s.file ? "/utilita?strumento=" + s.id : null;
             const theme = themes[s.id];
             return <section key={s.id} className={`group flex min-h-[205px] flex-col rounded-xl border border-slate-200 border-l-4 p-5 shadow-sm transition-shadow hover:shadow-md ${theme.edge} ${theme.bg}`}>
               <div className="flex items-center gap-4"><div className={`rounded-xl p-3 ${theme.icon}`}><Icon className="h-8 w-8"/></div><div><div className="text-[10px] font-bold tracking-wider text-slate-500">{theme.category}</div><h2 className="mt-1 text-lg font-bold text-slate-900 lg:text-xl">{s.titolo}</h2></div></div>

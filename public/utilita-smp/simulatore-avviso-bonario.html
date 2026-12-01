@@ -16,18 +16,18 @@
 <span class="ut-kicker">SIMULATORE FISCALE</span><h1>Rateizzazione avviso bonario</h1>
 <p>Simulazione indicativa delle rate trimestrali. Controlla sempre il testo e le scadenze della comunicazione ricevuta.</p>
 <div class="ut-disclaimer">Avvertenza: i risultati hanno carattere orientativo e sono elaborati esclusivamente sui dati inseriti dall’utente. Verificare la documentazione e la normativa applicabile.</div>
-<form data-mode="avviso" id="ut-form"><div class="ut-fields">
-<label class="ut-field"><span>Importo complessivo dovuto (€)</span><input class="ut-money" id="ab_total" inputmode="decimal" type="text"></label>
-<label class="ut-field"><span>Numero rate (1–20)</span><input id="ab_n" min="1" max="20" step="1" type="number" value="4"></label>
-<label class="ut-field"><span>Data elaborazione comunicazione</span><input id="ab_elaborated" type="date" required></label>
-<label class="ut-field"><span>Data ricezione comunicazione</span><input id="ab_received" type="date"></label>
-<label class="ut-field"><span>Giorni scadenza</span><input id="ab_days" type="number" min="1" max="3660" step="1" value="60" required></label>
-<label class="ut-field"><span>Scadenza prima rata (calcolata)</span><input id="ab_first" class="ut-readonly" type="date" readonly style="background:#edf5fa"></label>
-<label class="ut-field"><span>Tasso annuo interessi rate successive (%)</span><input class="ut-money" id="ab_interest" inputmode="decimal" type="text" value="3,50"></label>
-<label class="ut-field"><span>Decorrenza interessi (calcolata)</span><input id="ab_intereststart" type="date" readonly style="background:#edf5fa"></label>
-<label class="ut-field"><span>Codice tributo capitale</span><input id="ab_code" value="9001" maxlength="4"></label>
-<label class="ut-field"><span>Codice tributo interessi</span><input id="ab_interestcode" value="9002" maxlength="4"></label>
-</div>
+<form data-mode="avviso" id="ut-form"><div class="ut-fields avviso-fields"><div class="avviso-group">
+<label class="ut-field field-money"><span>Importo complessivo dovuto (€)</span><input class="ut-money" id="ab_total" inputmode="decimal" type="text"></label>
+<label class="ut-field field-count"><span>Numero rate (1–20)</span><input id="ab_n" min="1" max="20" step="1" type="number" value="1"></label>
+</div><div class="avviso-group"><label class="ut-field field-date"><span>Data elaborazione comunicazione</span><input id="ab_elaborated" type="date" required></label>
+<label class="ut-field field-date"><span>Data ricezione comunicazione</span><input id="ab_received" type="date"></label>
+<label class="ut-field field-days"><span>Giorni scadenza</span><input id="ab_days" type="number" min="1" max="3660" step="1" value="60" required></label>
+<label class="ut-field field-date field-calculated"><span>Scadenza prima rata (calcolata)</span><input id="ab_first" class="ut-readonly" type="date" readonly style="background:#edf5fa"></label>
+</div><div class="avviso-group"><label class="ut-field field-rate"><span>Tasso annuo interessi rate successive (%)</span><input class="ut-money" id="ab_interest" inputmode="decimal" type="text" value="3,50"></label>
+<label class="ut-field field-date field-calculated"><span>Decorrenza interessi (calcolata)</span><input id="ab_intereststart" type="date" readonly style="background:#edf5fa"></label>
+<label class="ut-field field-code"><span>Codice tributo capitale</span><input id="ab_code" value="9001" maxlength="4"></label>
+<label class="ut-field field-code"><span>Codice tributo interessi</span><input id="ab_interestcode" value="9002" maxlength="4"></label>
+</div></div>
 <p class="ut-note">La prima rata è calcolata dalla data di ricezione più i giorni indicati. Sabato, domenica e festività nazionali slittano al primo giorno lavorativo; dal 1° al 20 agosto al 20 agosto o al primo giorno lavorativo successivo. Gli interessi decorrono dal primo giorno del secondo mese successivo all’elaborazione; le rate successive scadono l’ultimo giorno di ciascun trimestre. Verificare l’eventuale sospensione specifica dei termini degli avvisi bonari dal 1° agosto al 4 settembre e il piano ufficiale.</p>
 <div class="ut-actions"><button class="ut-primary" id="calculate" type="button">Calcola</button><button class="ut-outline" onclick="window.print()" type="button">Stampa / salva PDF</button><button class="ut-outline" type="reset">Azzera</button></div></form>
 <div aria-live="polite" class="ut-result" id="ut-result"></div>

@@ -43,7 +43,6 @@ if (!source.includes(`label: "Revisione e controllo"`)) {
           { label: "Elenco generale", href: "/controllo-gestione", icon: <FileText className="h-4 w-4" />, groupLabel: "Controlli" },
           { label: "Nuovo controllo", href: "/controllo-gestione/nuovo", icon: <FileText className="h-4 w-4" />, groupLabel: "Controlli" },
           { label: "Analisi", href: "/controllo-gestione/analisi", icon: <BarChart3 className="h-4 w-4" />, groupLabel: "Analisi" },
-          { label: "Indici", href: "/controllo-gestione/indici", icon: <BarChart3 className="h-4 w-4" />, groupLabel: "Analisi" },
           { label: "Storico controlli", href: "/controllo-gestione/storico", icon: <Clock className="h-4 w-4" />, groupLabel: "Storico" },
         ]},
         { label: "Dati contabili", icon: <RefreshCcw className="h-4 w-4" />, children: [
@@ -161,5 +160,6 @@ const ribbon = `        {desktopMenuAttivo && desktopMenuVoci.length > 0 && (
 source = source.slice(0, startIndex) + ribbon + source.slice(endIndex + `        )}`.length);
 
 if (!source.includes(`label: "Revisione e controllo"`) || !source.includes(`const ribbonConTabs = Boolean(`)) throw new Error("[menu-ribbon] verifica finale fallita");
+source = source.replace(/^\s*\{[^\n]*href: "\/controllo-gestione\/indici"[^\n]*\},\s*$/gm, "");
 fs.writeFileSync(path, source, "utf8");
 console.log("✓ Ribbon unificato per Studio, Archivi di base e Revisione/Controllo");
