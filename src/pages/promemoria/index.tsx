@@ -75,6 +75,7 @@ export default function PromemoriaPage() {
   const [currentUser, setCurrentUser] = useState<Utente | null>(null);
   
   const [loading, setLoading] = useState(true);
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -201,19 +202,31 @@ const getPrioritaOrder = (priorita?: string | null) => {
 
   const canDeletePromemoria = (p: Promemoria) => !!currentUser?.id && p.operatore_id === currentUser.id;
 
-  const handleToggleCompletato = async (p: Promemoria, checked: boolean) => {
+  const canChangeStatus = (p: Promemoria) => !!currentUser?.id && (p.operatore_id === currentUser.id || p.destinatario_id === currentUser.id);
+  const statiPromemoria = ["Aperto", "In lavorazione", "Completato", "Presa visione", "Richiesta confronto", "Annullata"];
+
+  const handleChangeStatus = async (p: Promemoria, stato: string) => {
+    if (!canChangeStatus(p) || savingStatusId || !statiPromemoria.includes(stato) || stato === p.working_progress) return;
+    if (stato === "Richiesta confronto" && currentUser?.id === p.destinatario_id && currentUser.id !== p.operatore_id) {
+      setSelectedPromemoria(p);
+      setMotivazioneConfronto("");
+      setIsConfrontoDialogOpen(true);
+      return;
+    }
     try {
-      setLoading(true);
-      const updateData = checked ? { working_progress: "Completato", data_completamento: format(new Date(), "yyyy-MM-dd") } : { working_progress: "In lavorazione", data_completamento: null };
-      const { error } = await supabase.from("tbpromemoria").update(updateData).eq("id", p.id);
+      setSavingStatusId(p.id);
+      const updateData = { working_progress: stato, data_completamento: stato === "Completato" ? format(new Date(), "yyyy-MM-dd") : null };
+      const { data, error } = await supabase.from("tbpromemoria").update(updateData).eq("id", p.id).select("id,working_progress,data_completamento").single();
       if (error) throw error;
-      toast({ title: "Successo", description: checked ? "Promemoria completato" : "Promemoria riaperto in lavorazione" });
-      checkUserAndLoad();
+      setPromemoria(prev => prev.map(item => item.id === p.id ? { ...item, ...data } : item));
+      toast({ title: "Successo", description: "Stato del promemoria aggiornato" });
     } catch (error) {
       console.error(error);
       toast({ title: "Errore", description: "Impossibile aggiornare lo stato del promemoria", variant: "destructive" });
-    } finally { setLoading(false); }
+    } finally { setSavingStatusId(null); }
   };
+
+  const handleToggleCompletato = (p: Promemoria, checked: boolean) => handleChangeStatus(p, checked ? "Completato" : "In lavorazione");
 
 const handleSelectAll = () => {
   setSelectedIds([]);
@@ -363,7 +376,7 @@ const handleBulkDeleteConfirm = async () => {
     const creatore = utenti.find((u) => u.id === promemoriaItem.operatore_id);
     if (!creatore?.email) throw new Error("Email del creatore del promemoria non disponibile.");
     const { data: { session } } = await supabase.auth.getSession();
-    const response = await fetch("/api/promemoria/richiesta-confronto-email", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: JSON.stringify({ promemoriaId: selectedPromemoria?.id, motivazione }) });
+    const response = await fetch("/api/promemoria/richiesta-confronto-email", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: JSON.stringify({ promemoriaId: promemoriaItem.id, motivazione }) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.details || result.error || "Impossibile inviare la richiesta di confronto.");
   };
@@ -389,7 +402,7 @@ const handleBulkDeleteConfirm = async () => {
   const handleConfermaRichiestaConfronto = async () => {
     if (!selectedPromemoria) return;
     if (!motivazioneConfronto.trim()) { toast({ title: "Motivazione obbligatoria", description: "Inserisci la motivazione della richiesta di confronto.", variant: "destructive" }); return; }
-    try { setLoading(true); await promemoriaService.updatePromemoria(selectedPromemoria.id, { working_progress: "Richiesta confronto" }); await sendRichiestaConfrontoEmail(selectedPromemoria, motivazioneConfronto.trim()); toast({ title: "Successo", description: "Richiesta confronto inviata correttamente." }); setIsConfrontoDialogOpen(false); setMotivazioneConfronto(""); setIsEditDialogOpen(false); setSelectedPromemoria(null); resetForm(); checkUserAndLoad(); }
+    try { setLoading(true); await promemoriaService.updatePromemoria(selectedPromemoria.id, { working_progress: "Richiesta confronto", data_completamento: null }); await sendRichiestaConfrontoEmail(selectedPromemoria, motivazioneConfronto.trim()); toast({ title: "Successo", description: "Richiesta confronto inviata correttamente." }); setIsConfrontoDialogOpen(false); setMotivazioneConfronto(""); setIsEditDialogOpen(false); setPromemoria(prev => prev.map(item => item.id === selectedPromemoria.id ? { ...item, working_progress: "Richiesta confronto", data_completamento: null } : item)); setSelectedPromemoria(null); resetForm(); }
     catch (error) { console.error(error); toast({ title: "Errore", description: "Impossibile inviare la richiesta di confronto.", variant: "destructive" }); }
     finally { setLoading(false); }
   };
@@ -448,10 +461,10 @@ const handleBulkDeleteConfirm = async () => {
             <TableCell>{tipiPromemoria.find((t) => t.id === p.tipo_promemoria_id)?.nome || "-"}</TableCell>
             <TableCell><Badge variant="outline" className={p.priorita === "Alta" ? "border-red-500 text-red-700 bg-red-50" : p.priorita === "Media" ? "border-yellow-500 text-yellow-700 bg-yellow-50" : p.priorita === "Bassa" ? "border-green-500 text-green-700 bg-green-50" : ""}>{p.priorita || "-"}</Badge></TableCell>
             <TableCell className="font-medium">{p.titolo}</TableCell><TableCell>{p.descrizione}</TableCell><TableCell>{p.data_scadenza ? format(new Date(p.data_scadenza), "dd/MM/yyyy") : "-"}</TableCell><TableCell>{utenti.find((u) => u.id === p.operatore_id)?.nome || "-"}</TableCell><TableCell>{utenti.find((u) => u.id === p.destinatario_id)?.nome || "-"}</TableCell>
-            <TableCell><Badge variant={p.working_progress === "Completato" ? "default" : p.working_progress === "In lavorazione" ? "secondary" : p.working_progress === "Annullata" ? "destructive" : "outline"} className={p.working_progress === "Aperto" ? "border-blue-500 text-blue-700" : p.working_progress === "In lavorazione" ? "bg-yellow-100 text-yellow-800" : p.working_progress === "Completato" ? "bg-green-100 text-green-800" : p.working_progress === "Presa visione" ? "border-cyan-500 text-cyan-700 bg-cyan-50" : p.working_progress === "Richiesta confronto" ? "bg-purple-100 text-purple-800" : p.working_progress === "Annullata" ? "bg-red-100 text-red-800" : ""}>{p.working_progress}</Badge></TableCell>
+            <TableCell>{canChangeStatus(p) ? <Select value={p.working_progress || "Aperto"} onValueChange={(stato) => void handleChangeStatus(p, stato)} disabled={savingStatusId !== null || loading}><SelectTrigger aria-label={`Stato promemoria ${p.titolo}`} className={`h-8 min-w-[145px] text-xs ${p.working_progress === "Aperto" ? "border-blue-500 text-blue-700" : p.working_progress === "In lavorazione" ? "bg-yellow-100 text-yellow-800" : p.working_progress === "Completato" ? "bg-green-100 text-green-800" : p.working_progress === "Presa visione" ? "border-cyan-500 text-cyan-700 bg-cyan-50" : p.working_progress === "Richiesta confronto" ? "bg-purple-100 text-purple-800" : p.working_progress === "Annullata" ? "bg-red-100 text-red-800" : ""}`}><SelectValue /></SelectTrigger><SelectContent>{statiPromemoria.map(stato => <SelectItem key={stato} value={stato}>{stato}</SelectItem>)}</SelectContent></Select> : <Badge variant="outline" className={p.working_progress === "Aperto" ? "border-blue-500 text-blue-700" : p.working_progress === "In lavorazione" ? "bg-yellow-100 text-yellow-800" : p.working_progress === "Completato" ? "bg-green-100 text-green-800" : p.working_progress === "Presa visione" ? "border-cyan-500 text-cyan-700 bg-cyan-50" : p.working_progress === "Richiesta confronto" ? "bg-purple-100 text-purple-800" : p.working_progress === "Annullata" ? "bg-red-100 text-red-800" : ""}>{p.working_progress}</Badge>}</TableCell>
             <TableCell>{(p as any).data_completamento ? format(new Date((p as any).data_completamento), "dd/MM/yyyy") : "-"}</TableCell>
             <TableCell>{Array.isArray(p.allegati) && p.allegati.length > 0 ? <div className="flex items-center gap-2"><span className="flex items-center gap-1 text-gray-600"><Paperclip className="h-4 w-4" />{p.allegati.length}</span><Button variant="outline" size="sm" onClick={() => handleViewAllegati(p)} className="h-8 w-8 p-0" title="Visualizza allegati"><Eye className="h-4 w-4" /></Button></div> : <span className="text-gray-400">-</span>}</TableCell>
-            <TableCell className="text-center"><Checkbox checked={p.working_progress === "Completato"} onCheckedChange={(checked) => handleToggleCompletato(p, checked === true)} title="Completato" /></TableCell><TableCell className="text-center"><Button variant="ghost" size="icon" onClick={() => handleEdit(p)} title="Modifica"><Pencil className="h-4 w-4" /></Button></TableCell>
+            <TableCell className="text-center"><Checkbox checked={p.working_progress === "Completato"} disabled={!canChangeStatus(p) || savingStatusId !== null || loading} onCheckedChange={(checked) => handleToggleCompletato(p, checked === true)} title="Completato" /></TableCell><TableCell className="text-center"><Button variant="ghost" size="icon" onClick={() => handleEdit(p)} title="Modifica"><Pencil className="h-4 w-4" /></Button></TableCell>
           </TableRow>;
        })}
        {promemoriaFiltrati.length === 0 && <TableRow><TableCell colSpan={14} className="text-center py-8 text-gray-500">Nessun promemoria trovato</TableCell></TableRow>}
