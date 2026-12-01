@@ -45,6 +45,7 @@ export interface ComunicazioneEmailData {
 
 export interface EmailData {
   to: string;
+  toMultiple?: string[];
   cc?: string[];
   subject: string;
   html: string;
@@ -286,13 +287,7 @@ async function sendEmailViaMicrosoft(
         contentType: "HTML" as const,
         content: data.html,
       },
-      toRecipients: [
-        {
-          emailAddress: {
-            address: data.to,
-          },
-        },
-      ],
+      toRecipients: (data.toMultiple?.length ? data.toMultiple : [data.to]).map(address => ({emailAddress:{address}})),
       ...(data.cc?.length ? { ccRecipients: data.cc.map(email => ({ emailAddress: { address: email } })) } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
     };
@@ -920,10 +915,9 @@ export async function sendComunicazioneEmail(
 
  if (data.tipo === "singola") {
   if (data.destinatarioEmail?.trim()) {
-    recipients.push({
-      email: data.destinatarioEmail.trim(),
-      nome: data.destinatarioEmail.trim(),
-    });
+    const emails=Array.from(new Set(data.destinatarioEmail.split(/[;,\s]+/).map(s=>s.trim().toLowerCase()).filter(Boolean)));
+    if(emails.some(email=>!isValidEmailFormat(email))) return {success:false,sent:0,failed:0,skipped:emails.length,error:"Uno o più destinatari non sono validi."};
+    recipients.push(...emails.map(email=>({email,nome:email})));
   } else if (data.destinatarioId) {
     const { data: cliente, error } = await supabase
       .from("tbclienti")
@@ -1188,12 +1182,15 @@ Questa è una email automatica, non rispondere a questo messaggio
     let sent = 0;
     let failed = 0;
 
-    for (let i = 0; i < validRecipients.length; i++) {
+    const sendTogether=data.tipo==="singola" && validRecipients.length>1;
+    const deliveryRecipients=sendTogether?validRecipients.slice(0,1):validRecipients;
+    for (let i = 0; i < deliveryRecipients.length; i++) {
       const recipient = validRecipients[i];
 
       try {
         const result = await sendEmail({
           to: recipient.email,
+          ...(sendTogether?{toMultiple:validRecipients.map(r=>r.email)}:{}),
           ...(cc.length ? { cc } : {}),
           subject: data.oggetto,
           html: htmlContent,
@@ -1215,7 +1212,7 @@ Questa è una email automatica, non rispondere a questo messaggio
         failed++;
       }
 
-      if (i < validRecipients.length - 1) {
+      if (i < deliveryRecipients.length - 1) {
         await sleep(500);
       }
     }

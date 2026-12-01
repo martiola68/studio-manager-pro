@@ -1,3 +1,4 @@
+import ScadenzaEmailModal, {uploadScadenzaAllegati} from "@/components/scadenze/ScadenzaEmailModal";
 import { studioService } from "@/services/studioService";
 import { tipoScadenzaService } from "@/services/tipoScadenzaService";
 import { resolveEmailScadenza } from "@/services/scadenzeEmailDateService";
@@ -93,7 +94,7 @@ const [emailCc, setEmailCc] = useState("");
   >([]);
 
   const [sendingEmail, setSendingEmail] = useState(false);
-  const [f24File, setF24File] = useState<File | null>(null);
+  const [f24File, setF24File] = useState<File[]>([]);
   const [localNotes, setLocalNotes] = useState<Record<string, string>>({});
   const [noteTimers, setNoteTimers] = useState<Record<string, NodeJS.Timeout>>({});
 
@@ -577,7 +578,7 @@ const [emailCc, setEmailCc] = useState("");
     setInvioEmailModal({open:true,scadenza,tipo});
     setEmailDestinatario("");setEmailCc("");setSearchContatti("");setEmailContatti([]);
     setEmailOggetto("");setEmailMessaggio("");setEmailBozzaErrore("");
-    setEmailDataManuale("");setEmailDataMancante(false);setF24File(null);
+    setEmailDataManuale("");setEmailDataMancante(false);setF24File([]);
     void preparaBozzaImu(scadenza,tipo);
   };
 
@@ -585,7 +586,7 @@ const [emailCc, setEmailCc] = useState("");
     setInvioEmailModal({open:false,scadenza:null,tipo:null});
     setEmailDestinatario("");setEmailCc("");setSearchContatti("");setEmailContatti([]);
     setEmailOggetto("");setEmailMessaggio("");setEmailBozzaErrore("");
-    setEmailDataManuale("");setEmailDataMancante(false);setF24File(null);
+    setEmailDataManuale("");setEmailDataMancante(false);setF24File([]);
   };
 
   const inviaComunicazioneScadenza = async () => {
@@ -599,7 +600,7 @@ const [emailCc, setEmailCc] = useState("");
         return;
       }
 
-      if (!f24File) {
+      if (!f24File.length) {
         toast({
           title: "Errore",
           description: "Allega il modello F24 prima di inviare",
@@ -617,25 +618,7 @@ const [emailCc, setEmailCc] = useState("");
       const oggetto=emailOggetto.trim();
       const messaggio=emailMessaggio.trim();
       if(!oggetto||!messaggio)throw Error("Oggetto e testo email obbligatori.");
-      const safeName = f24File.name.replace(/[^\w.\-]+/g, "_");
-      const fileName = `${Date.now()}_${safeName}`;
-      const filePath = `comunicazioni/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("messaggi-allegati")
-        .upload(filePath, f24File);
-
-      if (uploadError) throw uploadError;
-
-      const allegati = [
-        {
-          nome: f24File.name,
-          tipo: f24File.type || "application/pdf",
-          dimensione: f24File.size,
-          bucket: "messaggi-allegati",
-          path: filePath,
-        },
-      ];
+      const allegati = await uploadScadenzaAllegati(f24File);
 
       const emailResult = await emailService.sendComunicazioneEmail({
         tipo: "singola",
@@ -1094,78 +1077,12 @@ const [emailCc, setEmailCc] = useState("");
         </Card>
       </div>
 
-      <style jsx global>{`
-        .imu-email-form input,.imu-email-form textarea{
-          border:2px solid #94a3b8!important;background:#fff!important;border-radius:7px!important;
-        }
-        .imu-email-form input:focus,.imu-email-form textarea:focus{
-          border-color:#0284c7!important;box-shadow:0 0 0 2px rgba(2,132,199,.16)!important;
-        }
-        .imu-email-form input:disabled,.imu-email-form textarea:disabled{background:#f1f5f9!important;}
-      `}</style>
       {invioEmailModal.open && invioEmailModal.scadenza && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 no-print">
-          <div className="w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-xl font-bold mb-2">
-              Invia F24 IMU {invioEmailModal.tipo === "acconto" ? "Acconto" : "Saldo"}
-            </h2>
-
-            <p className="text-sm text-gray-500 mb-4">
-              {invioEmailModal.scadenza.nominativo}
-            </p>
-
-            <div className="imu-email-form space-y-4">
-              <div>
-                <label className="text-sm font-medium mb-2 block">Contatto Email</label>
-
-                <div className="flex gap-2">
-                  <Input value={searchContatti} onChange={(e) => setSearchContatti(e.target.value)} placeholder="Cerca contatto..." />
-                  <Button type="button" variant="outline" onClick={() => loadContattiDestinatari(searchContatti)}>Cerca</Button>
-                </div>
-
-                {emailContatti.length > 0 && (
-                  <div className="max-h-[140px] overflow-y-auto rounded-md border bg-white">
-                    {emailContatti.map((contatto) => (
-                      <button
-                        key={contatto.id}
-                        type="button"
-                        className="flex w-full items-center justify-between border-b px-3 py-2 text-left text-sm hover:bg-gray-50"
-                        onClick={() => {
-                          setEmailDestinatario(contatto.email || "");
-                          setSearchContatti(contatto.email || "");
-                          setEmailContatti([]);
-                        }}
-                      >
-                        <span>
-                          {getContattoLabel(contatto)}
-                          <span className="ml-2 text-gray-500">{contatto.email}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="text-sm font-medium mb-2 block">Oppure inserisci email manualmente</label>
-                <Input type="email" value={emailDestinatario} onChange={(e) => setEmailDestinatario(e.target.value)} placeholder="email@cliente.it" />
-              </div>
-
-              <div className="mb-3"><label className="text-sm font-medium mb-2 block">CC · indirizzi in copia (facoltativo)</label><Input type="text" value={emailCc} onChange={e=>setEmailCc(e.target.value)} placeholder="email1@esempio.it; email2@esempio.it"/><p className="mt-1 text-xs text-gray-500">Separa più indirizzi con virgola o punto e virgola.</p></div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Oggetto dell'email *</label>
-                <Input value={emailOggetto} onChange={e=>setEmailOggetto(e.target.value)}
-                  disabled={sendingEmail||emailBozzaLoading}/>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Messaggio modificabile prima dell'invio *</label>
-                <Textarea value={emailMessaggio} onChange={e=>setEmailMessaggio(e.target.value)}
-                  rows={9} className="min-h-[190px] resize-y" disabled={sendingEmail||emailBozzaLoading}/>
-                <p className="mt-1 text-xs text-gray-500">Le modifiche valgono soltanto per questa email. Il modello IMU non viene modificato.</p>
-              </div>
-              {emailBozzaLoading&&<p className="text-sm text-blue-700">Preparazione del messaggio...</p>}
-              {emailBozzaErrore&&<div role="alert" className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">{emailBozzaErrore}</div>}
-              {emailDataMancante&&(
+        <ScadenzaEmailModal title={`Invia F24 IMU ${invioEmailModal.tipo === "acconto" ? "Acconto" : "Saldo"}`} nominativo={invioEmailModal.scadenza.nominativo || ""} template={invioEmailModal.tipo === "acconto" ? "IMU_ACCONTO" : "IMU_SALDO"}
+          to={emailDestinatario} setTo={setEmailDestinatario} cc={emailCc} setCc={setEmailCc}
+          subject={emailOggetto} setSubject={setEmailOggetto} message={emailMessaggio} setMessage={setEmailMessaggio}
+          files={f24File} setFiles={setF24File} sending={sendingEmail} loading={emailBozzaLoading} error={emailBozzaErrore}
+           extra={<>{emailDataMancante&&(
                 <div className="rounded-lg border-2 border-sky-400 bg-sky-50 p-4 space-y-3">
                   <p className="font-semibold text-sky-900">Verifica data scadenza IMU</p>
                   <p className="text-xs text-sky-800">La scadenza dell'anno selezionato non è disponibile nel calendario. Inserisci la data verificata: non verrà modificato il calendario generale.</p>
@@ -1177,28 +1094,8 @@ const [emailCc, setEmailCc] = useState("");
                     Applica data e prepara messaggio
                   </Button>
                 </div>
-              )}
-              <div>
-                <label className="text-sm font-medium mb-2 block">Allegato F24 *</label>
-                <Input type="file" accept=".pdf" onChange={(e) => setF24File(e.target.files?.[0] || null)} />
-                {f24File && (
-                  <p className="mt-1 text-xs text-gray-500">File selezionato: {f24File.name}</p>
-                )}
-              </div>
-
-              <div className="rounded-md border bg-gray-50 p-3 text-sm text-gray-600">
-                Template usato: <strong>{invioEmailModal.tipo === "acconto" ? "IMU_ACCONTO" : "IMU_SALDO"}</strong>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={chiudiInvioEmail} disabled={sendingEmail}>Annulla</Button>
-                <Button type="button" onClick={inviaComunicazioneScadenza} disabled={sendingEmail||emailBozzaLoading||!!emailBozzaErrore||!emailDestinatario||!f24File||!emailOggetto.trim()||!emailMessaggio.trim()} className="bg-blue-600 hover:bg-blue-700">
-                  {sendingEmail ? "Invio..." : "Invia email"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+              )}</>} requireAttachment attachmentLabel="Allegati F24 e documenti"
+          onClose={chiudiInvioEmail} onSend={()=>void inviaComunicazioneScadenza()} />
       )}
     </>
   );

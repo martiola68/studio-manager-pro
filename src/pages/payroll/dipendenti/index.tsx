@@ -204,7 +204,7 @@ setQualifiche(qualificheData ?? []);
         <title>Payroll - Dipendenti</title>
       </Head>
 
-      <div className="mx-auto max-w-[1800px] p-4">
+      <div className="payroll-dipendenti-shell mx-auto max-w-[1800px] p-4">
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-semibold">Dipendenti Payroll</h1>
@@ -218,12 +218,12 @@ setQualifiche(qualificheData ?? []);
           </Button>
         </div>
 
-        <Card>
+        <Card className="payroll-dipendenti-card">
           <CardHeader>
             <CardTitle className="text-base">Anagrafica payroll</CardTitle>
           </CardHeader>
 
-          <CardContent>
+          <CardContent className="payroll-dipendenti-content">
             {loading ? (
               <div className="py-8 text-center text-sm text-muted-foreground">Caricamento...</div>
             ) : dipendenti.length === 0 ? (
@@ -231,7 +231,7 @@ setQualifiche(qualificheData ?? []);
                 Nessun dipendente trovato oppure accesso non consentito.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-md border">
+              <div className="payroll-dipendenti-scroll overflow-x-auto rounded-md border">
                 <table className="w-full text-xs table-fixed"><colgroup><col style={{width:"12%"}}/><col style={{width:"16%"}}/><col style={{width:"11%"}}/><col style={{width:"9%"}}/><col style={{width:"9%"}}/><col style={{width:"6%"}}/><col style={{width:"11%"}}/><col style={{width:"11%"}}/><col style={{width:"4%"}}/>{isGeneralAdmin && <col style={{width:"5%"}}/>}<col style={{width:"6%"}}/></colgroup>
                   <thead className="bg-gray-50">
                     <tr>
@@ -259,7 +259,7 @@ setQualifiche(qualificheData ?? []);
                           {dip.cognome} {dip.nome}
                         </td>
                         <td className="p-2 break-all">{dip.email}</td>
-                        <td className="p-2"><Input aria-label={`Sede di lavoro ${dip.cognome ?? ""} ${dip.nome ?? ""}`} placeholder="Comune" value={dip.sede_lavoro ?? ""} disabled={!isResponsabilePaghe && !isGeneralAdmin} onChange={(e) => updateField(dip.id, "sede_lavoro", e.target.value)} className="min-w-[90px]"/></td>
+                        <td className="p-2"><Input autoComplete="off" aria-label={`Sede di lavoro ${dip.cognome ?? ""} ${dip.nome ?? ""}`} placeholder="Comune" value={dip.sede_lavoro ?? ""} disabled={!isResponsabilePaghe && !isGeneralAdmin} onChange={(e) => updateField(dip.id, "sede_lavoro", e.target.value)} className="min-w-[90px]"/></td>
 
                      <td className="p-2">
  <Input

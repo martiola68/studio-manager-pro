@@ -6,7 +6,6 @@
   "start_url": "/login?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#eff6ff",
   "theme_color": "#0b1f3a",
   "orientation": "any",

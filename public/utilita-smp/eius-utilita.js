@@ -23,6 +23,25 @@ const isHoliday=d=>{
  return fixed.includes(md)||localISO(d)===localISO(easterMonday(d.getFullYear()));
 };
 const shiftDue=d=>{let x=new Date(d);while(true){if(x.getMonth()===7&&x.getDate()<20)x.setDate(20);if(x.getDay()===0||x.getDay()===6||isHoliday(x)){x=addDays(x,1);continue;}return x;}};
+const dateDays=(a,b)=>Math.round((Date.UTC(b.getFullYear(),b.getMonth(),b.getDate())-Date.UTC(a.getFullYear(),a.getMonth(),a.getDate()))/86400000);
+const calcInterestStart=()=>{
+ const elaborated=dt($('ab_elaborated')?.value);
+ const start=elaborated&&Number.isFinite(elaborated.getTime())?new Date(elaborated.getFullYear(),elaborated.getMonth()+2,1,12):null;
+ if($('ab_intereststart'))$('ab_intereststart').value=localISO(start);
+ return start;
+};
+// Scadenze trimestrali: ultimo giorno del terzo mese dopo il mese della prima rata.
+const ratePlan=(amount,cnt,rate,first,start)=>{
+ const cents=Math.round(amount*100),q=Math.floor(cents/cnt);
+ return Array.from({length:cnt},(_,i)=>{
+  const principalCents=i===0?cents-q*(cnt-1):q;
+  const nominal=i===0?first:new Date(first.getFullYear(),first.getMonth()+3*i+1,0,12);
+  const due=i===0?first:shiftDue(nominal);
+  const days=Math.max(0,dateDays(start,nominal)+1);
+  const interestCents=i===0?0:Math.round(principalCents*rate*days/365);
+  return {due,nominal,principalCents,interestCents,totalCents:principalCents+interestCents};
+ });
+};
 const calcFirst=()=>{
  const received=dt($('ab_received')?.value),days=Number($('ab_days')?.value);
  const raw=$('ab_days')?.value;
@@ -31,8 +50,8 @@ const calcFirst=()=>{
  return first;
 };
 if(f.dataset.mode==='avviso'){
- ['ab_received','ab_days'].forEach(id=>$(id)?.addEventListener('input',()=>{calcFirst();out.innerHTML='';}));
- calcFirst();
+ ['ab_received','ab_days','ab_elaborated'].forEach(id=>$(id)?.addEventListener('input',()=>{calcFirst();calcInterestStart();out.innerHTML='';}));
+ calcFirst();calcInterestStart();
 }
 
 const moneyInputs=()=>Array.from(document.querySelectorAll('input.ut-money,input.rdg-number,[data-money]'));
@@ -67,17 +86,16 @@ const runCalc=()=>{const mode=f.dataset.mode; let html='';
    '<div class="ut-ebit-box"><h2>EBIT calcolato automaticamente</h2><p><strong>'+eur(ebit)+'</strong></p><p class="ut-legal">Formula applicata: risultato netto + oneri finanziari + imposte sul reddito − proventi finanziari.</p></div>'+
    '<p class="ut-result-note">Se uno dei denominatori è pari a zero l’indice viene indicato come “Non calcolabile”.</p>';
  } else if(mode==='avviso'){
-   let amount=n('ab_total'),cnt=Number($('ab_n').value),rate=n('ab_interest')/100,first=calcFirst(),start=dt($('ab_intereststart').value);
-   if(amount<=0||!Number.isInteger(cnt)||cnt<1||cnt>20||!first||!start||!Number.isFinite(start.getTime())||rate<0||!Number.isFinite(rate)){out.textContent='Compila importo, numero rate (1–20), scadenza prima rata, decorrenza interessi e tasso.';return;}
-   let cents=Math.round(amount*100),q=Math.floor(cents/cnt),rows=[],interests=0;
-   for(let i=0;i<cnt;i++){
-     let principal=(i===cnt-1?cents-q*(cnt-1):q)/100,due=i===0?first:shiftDue(addMonths(first,3*i)),days=Math.max(0,Math.round((due-start)/86400000)),interest=i===0?0:Math.round(principal*rate*days/365*100)/100;interests+=interest;rows.push([String(i+1),datefmt(due),eur(principal),eur(interest),eur(principal+interest)])
-   }
-   html='<h2>Piano rateale indicativo</h2><p>Importo '+eur(amount)+' · '+cnt+' rate · tasso annuo '+fmt(rate*100)+'%</p><div style="overflow-x:auto"><table><thead><tr>'+['Rata','Scadenza stimata','Quota capitale','Interessi stimati','Totale'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p><strong>Interessi complessivi stimati: '+eur(interests)+' · Totale stimato: '+eur(amount+interests)+'</strong></p><p class="ut-note">Le scadenze trimestrali e gli interessi sono una simulazione; il calendario ufficiale e la decorrenza prevista per il tuo atto possono differire. Non usare questo prospetto come modello F24.</p>';
+   let amount=n('ab_total'),cnt=Number($('ab_n').value),rate=n('ab_interest')/100,first=calcFirst(),start=calcInterestStart();
+   if(amount<=0||!Number.isInteger(cnt)||cnt<1||cnt>20||!first||!start||!Number.isFinite(start.getTime())||rate<0||!Number.isFinite(rate)){out.textContent='Compila importo, numero rate (1–20), data elaborazione, data ricezione, giorni scadenza e tasso.';return;}
+   const plan=ratePlan(amount,cnt,rate,first,start),interests=plan.reduce((sum,r)=>sum+r.interestCents,0)/100;
+   const code=$('ab_code')?.value||'9001',interestCode=$('ab_interestcode')?.value||'9002';
+   const rows=plan.map((r,i)=>[String(i+1),datefmt(r.due),code,eur(r.principalCents/100),i===0?'':interestCode,eur(r.interestCents/100),eur(r.totalCents/100)]);
+   html='<h2>Piano rateale indicativo</h2><p>Importo '+eur(amount)+' · '+cnt+' rate · tasso annuo '+fmt(rate*100)+'%</p><div style="overflow-x:auto"><table><thead><tr>'+['Rata','Data scadenza','Cod. tributo capitale','Quota capitale','Cod. tributo interessi','Interessi','Totale'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p><strong>Interessi complessivi stimati: '+eur(interests)+' · Totale stimato: '+eur(amount+interests)+'</strong></p><p class="ut-note">Scadenze successive a fine trimestre; gli interessi sono calcolati sulla scadenza teorica inclusa, come nel prospetto di confronto. Verificare i codici tributo e il piano ufficiale prima del versamento.</p>';
  }
  out.innerHTML=html; out.scrollIntoView({behavior:'smooth',block:'nearest'});
 };
 $('calculate')?.addEventListener('click',runCalc);
 f.addEventListener('submit',e=>{e.preventDefault();runCalc();});
-f.addEventListener('reset',()=>{setTimeout(()=>{ if(f.dataset.mode==='bilancio'){ const e=$('bil_ebit'); if(e) e.value='0,00'; } out.innerHTML=''; if(f.dataset.mode==='avviso')calcFirst(); bindMoneyFormatting(); }, 0);});
+f.addEventListener('reset',()=>{setTimeout(()=>{ if(f.dataset.mode==='bilancio'){ const e=$('bil_ebit'); if(e) e.value='0,00'; } out.innerHTML=''; if(f.dataset.mode==='avviso'){calcFirst();calcInterestStart();} bindMoneyFormatting(); }, 0);});
 })();

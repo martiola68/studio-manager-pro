@@ -1,3 +1,4 @@
+import ScadenzaEmailModal, {uploadScadenzaAllegati} from "@/components/scadenze/ScadenzaEmailModal";
 import { studioService } from "@/services/studioService";
 import { tipoScadenzaService } from "@/services/tipoScadenzaService";
 import { resolveEmailScadenza } from "@/services/scadenzeEmailDateService";
@@ -113,7 +114,7 @@ const [emailContatti, setEmailContatti] = useState<
     email: string | null;
   }[]
 >([]);
-const [f24File, setF24File] = useState<File | null>(null);
+const [f24File, setF24File] = useState<File[]>([]);
 
   const [stats, setStats] = useState({
     totale: 0,
@@ -539,7 +540,7 @@ return rows.map((r) => {
  const apriInvioEmail=(scadenza:ScadenzaFiscali,tipo:TipoEmailFiscali)=>{
    setEmailModal({open:true,sending:false,scadenza,tipo});
    setEmailDestinatario("");setEmailCc("");setSearchContattiCc("");setEmailContattiCc([]);setEmailOggetto("");setEmailMessaggio("");
-   setEmailBozzaErrore("");setEmailDataMancante(false);setEmailDataManuale("");setEmailMaggiorataManuale("");setSearchContatti("");setEmailContatti([]);setF24File(null);
+   setEmailBozzaErrore("");setEmailDataMancante(false);setEmailDataManuale("");setEmailMaggiorataManuale("");setSearchContatti("");setEmailContatti([]);setF24File([]);
    void preparaBozzaFiscali(scadenza,tipo);
  };
 
@@ -624,7 +625,7 @@ const chiudiInvioEmail = () => {
   setEmailDataManuale("");setEmailMaggiorataManuale("");
   setSearchContatti("");
   setEmailContatti([]);
-  setF24File(null);
+  setF24File([]);
 };
 
 const inviaEmailFiscali = async () => {
@@ -638,7 +639,7 @@ const inviaEmailFiscali = async () => {
       return;
     }
 
-    if (!f24File) {
+    if (!f24File.length) {
       toast({
         title: "Errore",
         description: "Allega il modello F24 prima di inviare",
@@ -657,27 +658,9 @@ const inviaEmailFiscali = async () => {
     const oggetto=emailOggetto.trim();
     const messaggio=emailMessaggio.trim();
     if(!oggetto||!messaggio)throw Error("Inserisci oggetto e messaggio prima di inviare.");
-    const safeName = f24File.name.replace(/[^\w.\-]+/g, "_");
-    const fileName = `${Date.now()}_${safeName}`;
-    const filePath = `comunicazioni/${fileName}`;
+    const allegati = await uploadScadenzaAllegati(f24File);
 
-    const { error: uploadError } = await supabase.storage
-      .from("messaggi-allegati")
-      .upload(filePath, f24File);
-
-    if (uploadError) throw uploadError;
-
-    const allegati = [
-      {
-        nome: f24File.name,
-        tipo: f24File.type || "application/pdf",
-        dimensione: f24File.size,
-        bucket: "messaggi-allegati",
-        path: filePath,
-      },
-    ];
-
-    const emailResult = await emailService.sendComunicazioneEmail({
+      const emailResult = await emailService.sendComunicazioneEmail({
       tipo: "singola",
       destinatarioId: scadenza.cliente_id || "",
       destinatarioEmail: emailDestinatario,
@@ -1479,135 +1462,12 @@ const inviaEmailFiscali = async () => {
         </CardContent>
       </Card>
 
-      <style jsx global>{`
-        .fiscali-email-form input,
-        .fiscali-email-form textarea {
-          border: 2px solid #94a3b8 !important;
-          background: white !important;
-          border-radius: 7px !important;
-        }
-        .fiscali-email-form input:focus,
-        .fiscali-email-form textarea:focus {
-          border-color: #0284c7 !important;
-          box-shadow: 0 0 0 2px rgba(2,132,199,.16) !important;
-        }
-        .fiscali-email-form input:disabled,
-        .fiscali-email-form textarea:disabled {background:#f1f5f9!important;}
-      `}</style>
       {emailModal.open && emailModal.scadenza && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
-          <div className="w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-xl font-bold mb-2">
-              Invia F24 Fiscali{" "}
-              {emailModal.tipo === "saldo_primo_acconto_cciaa"
-                ? "Saldo / 1° acconto / CCIAA"
-                : "2° acconto"}
-            </h2>
-
-            <p className="text-sm text-gray-500 mb-4">
-              {emailModal.scadenza.nominativo}
-            </p>
-
-            <div className="fiscali-email-form space-y-4">
-              <div>
-                <label className="text-sm font-medium mb-2 block">
-                  Contatto Email
-                </label>
-
-                <div className="flex gap-2">
-                  <Input
-                    value={searchContatti}
-                    onChange={(e) => setSearchContatti(e.target.value)}
-                    placeholder="Cerca contatto..."
-                  />
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => loadContattiDestinatari(searchContatti)}
-                  >
-                    Cerca
-                  </Button>
-                </div>
-
-                {emailContatti.length > 0 && (
-                  <div className="max-h-[140px] overflow-y-auto rounded-md border bg-white">
-                    {emailContatti.map((contatto) => (
-                      <button
-                        key={contatto.id}
-                        type="button"
-                        className="flex w-full items-center justify-between border-b px-3 py-2 text-left text-sm hover:bg-gray-50"
-                        onClick={() => {
-                          setEmailDestinatario(contatto.email || "");
-                          setSearchContatti(contatto.email || "");
-                          setEmailContatti([]);
-                        }}
-                      >
-                        <span>
-                          {getContattoLabel(contatto)}
-                          <span className="ml-2 text-gray-500">
-                            {contatto.email}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="text-sm font-medium mb-2 block">
-                  Oppure inserisci email manualmente
-                </label>
-
-                <Input
-                  type="email"
-                  value={emailDestinatario}
-                  onChange={(e) => setEmailDestinatario(e.target.value)}
-                  placeholder="email@cliente.it"
-                />
-              </div>
-
-              <div className="mb-3">
-  <label className="text-sm font-medium mb-2 block">CC · indirizzi in copia (facoltativo)</label>
-  <div className="flex gap-2">
-    <Input value={searchContattiCc} onChange={e=>{setSearchContattiCc(e.target.value);setEmailContattiCc([]);}}
-      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void cercaContattiCc(searchContattiCc);}}}
-      placeholder="Cerca un contatto da aggiungere in CC..." />
-    <Button type="button" variant="outline" onClick={()=>void cercaContattiCc(searchContattiCc)}
-      disabled={ricercaCcLoading||!searchContattiCc.trim()}>
-      {ricercaCcLoading?"Cerco...":"Cerca"}
-    </Button>
-  </div>
-  {emailContattiCc.length>0&&(
-    <div className="mt-2 max-h-[150px] overflow-y-auto rounded-md border-2 border-slate-300 bg-white">
-      {emailContattiCc.map(contatto=>(
-        <button key={contatto.id} type="button" className="flex w-full items-center gap-2 border-b px-3 py-2 text-left text-sm hover:bg-sky-50"
-          onClick={()=>aggiungiContattoCc(contatto.email||"")}>
-          <span className="font-medium">{getContattoLabel(contatto)}</span>
-          <span className="text-gray-500">{contatto.email}</span>
-          <span className="ml-auto text-sky-700">+ CC</span>
-        </button>
-      ))}
-    </div>
-  )}
-  <Input className="mt-2" type="text" value={emailCc} onChange={e=>setEmailCc(e.target.value)}
-    placeholder="email1@esempio.it; email2@esempio.it" />
-  <p className="mt-1 text-xs text-gray-500">Puoi scegliere più contatti oppure inserire manualmente gli indirizzi, separati da virgola o punto e virgola. I contatti già aggiunti rimangono.</p>
-</div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Oggetto dell'email *</label>
-                <Input value={emailOggetto} onChange={e=>setEmailOggetto(e.target.value)} disabled={emailModal.sending||emailBozzaLoading}/>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Messaggio modificabile prima dell'invio *</label>
-                <Textarea value={emailMessaggio} onChange={e=>setEmailMessaggio(e.target.value)} rows={9} className="min-h-[190px] resize-y" disabled={emailModal.sending||emailBozzaLoading}/>
-                <p className="mt-1 text-xs text-gray-500">Puoi integrare il testo senza cambiare il modello originale.</p>
-              </div>
-              {emailBozzaLoading&&<p className="text-sm text-blue-700">Preparazione messaggio...</p>}
-              {emailDataFonte&&<p role="status" className="rounded-lg border-2 border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">{emailDataFonte}</p>}
-              {emailBozzaErrore&&<div role="alert" className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">{emailBozzaErrore}</div>}
-              {emailDataMancante&&(
+        <ScadenzaEmailModal title={`Invia F24 Fiscali ${emailModal.tipo === "saldo_primo_acconto_cciaa" ? "Saldo / 1° acconto / CCIAA" : "2° acconto"}`} nominativo={emailModal.scadenza.nominativo || ""} template={emailModal.tipo === "saldo_primo_acconto_cciaa" ? "FISCALI_SALDO_PRIMO_ACCONTO_CCIAA" : "FISCALI_SECONDO_ACCONTO"}
+          to={emailDestinatario} setTo={setEmailDestinatario} cc={emailCc} setCc={setEmailCc}
+          subject={emailOggetto} setSubject={setEmailOggetto} message={emailMessaggio} setMessage={setEmailMessaggio}
+          files={f24File} setFiles={setF24File} sending={emailModal.sending} loading={emailBozzaLoading} error={emailBozzaErrore}
+          note={emailDataFonte} extra={<>{emailDataMancante&&(
                 <div className="space-y-3 rounded-lg border-2 border-sky-400 bg-sky-50 p-4">
                   <p className="font-semibold text-sky-900">Date da verificare per questa comunicazione</p>
                   <p className="text-xs text-sky-800">La scadenza non risulta riconosciuta nel Calendario Scadenze. Inserisci le date corrette da una fonte verificata: non saranno registrate nel calendario generale.</p>
@@ -1624,56 +1484,8 @@ const inviaEmailFiscali = async () => {
                     Applica date e prepara messaggio
                   </Button>
                 </div>
-              )}
-              <div>
-                <label className="text-sm font-medium mb-2 block">
-                  Allegato F24 *
-                </label>
-
-                <Input
-                  type="file"
-                  accept=".pdf"
-                  onChange={(e) => setF24File(e.target.files?.[0] || null)}
-                />
-
-                {f24File && (
-                  <p className="mt-1 text-xs text-gray-500">
-                    File selezionato: {f24File.name}
-                  </p>
-                )}
-              </div>
-
-              <div className="rounded-md border bg-gray-50 p-3 text-sm text-gray-600">
-                Template usato:{" "}
-                <strong>
-                  {emailModal.tipo === "saldo_primo_acconto_cciaa"
-                    ? "FISCALI_SALDO_PRIMO_ACCONTO_CCIAA"
-                    : "FISCALI_SECONDO_ACCONTO"}
-                </strong>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={chiudiInvioEmail}
-                  disabled={emailModal.sending}
-                >
-                  Annulla
-                </Button>
-
-                <Button
-                  type="button"
-                  onClick={inviaEmailFiscali}
-                  disabled={emailModal.sending||emailBozzaLoading||!!emailBozzaErrore||!emailDestinatario||!f24File||!emailOggetto.trim()||!emailMessaggio.trim()}
-                  className="bg-blue-600 hover:bg-blue-700"
-                >
-                  {emailModal.sending ? "Invio..." : "Invia email"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+              )}</>} requireAttachment attachmentLabel="Allegati F24 e documenti"
+          onClose={chiudiInvioEmail} onSend={()=>void inviaEmailFiscali()} />
       )}
     </div>
   );

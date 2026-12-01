@@ -7,7 +7,7 @@ export function DipendentiPayrollMasterGraficaEnhancer() {
         overflow: hidden !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell {
         width: 100% !important;
         max-width: none !important;
         height: 100% !important;
@@ -20,7 +20,7 @@ export function DipendentiPayrollMasterGraficaEnhancer() {
         overflow: hidden !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div.mb-4 {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div.mb-4 {
         flex: 0 0 auto !important;
         margin: 0 !important;
         padding: 10px 14px !important;
@@ -36,20 +36,20 @@ export function DipendentiPayrollMasterGraficaEnhancer() {
         line-height: 1.7rem !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div.mb-4 p {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div.mb-4 p {
         margin-top: 2px !important;
         color: rgb(100 116 139) !important;
         font-size: .78rem !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div.mb-4 button {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div.mb-4 button {
         height: 34px !important;
         border-color: rgb(125 211 252) !important;
         background: white !important;
         color: rgb(3 105 161) !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div:last-child {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div:last-child {
         flex: 1 1 auto !important;
         min-height: 0 !important;
         display: flex !important;
@@ -61,13 +61,13 @@ export function DipendentiPayrollMasterGraficaEnhancer() {
         box-shadow: none !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div:last-child > div:first-child {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div:last-child > div:first-child {
         flex: 0 0 auto !important;
         padding: 10px 14px !important;
         border-bottom: 1px solid rgb(186 230 253) !important;
       }
 
-      .payroll-dipendenti-page > div.mx-auto.max-w-\[1800px\].p-4 > div:last-child > div:last-child {
+      .payroll-dipendenti-page > .payroll-dipendenti-shell > div:last-child > div:last-child {
         flex: 1 1 auto !important;
         min-height: 0 !important;
         padding: 0 !important;
@@ -88,6 +88,11 @@ export function DipendentiPayrollMasterGraficaEnhancer() {
         scrollbar-gutter: stable both-edges !important;
       }
 
+      main.payroll-dipendenti-page { display:flex !important; flex-direction:column !important; flex:1 1 0% !important; min-height:0 !important; overflow:hidden !important; }
+      main.payroll-dipendenti-page > .payroll-dipendenti-shell { flex:1 1 0% !important; height:auto !important; min-height:0 !important; display:flex !important; flex-direction:column !important; overflow:hidden !important; }
+      .payroll-dipendenti-page .payroll-dipendenti-card { flex:1 1 0% !important; min-height:0 !important; display:flex !important; flex-direction:column !important; overflow:hidden !important; }
+      .payroll-dipendenti-page .payroll-dipendenti-content { flex:1 1 0% !important; min-height:0 !important; display:flex !important; flex-direction:column !important; overflow:hidden !important; padding:0 !important; }
+      .payroll-dipendenti-page .payroll-dipendenti-scroll { flex:1 1 0% !important; height:0 !important; min-height:0 !important; overflow-y:scroll !important; overflow-x:auto !important; scrollbar-gutter:stable !important; }
       .payroll-dipendenti-page table {
         width: 100% !important;
         border-collapse: separate !important;

@@ -387,3 +387,9 @@
 .promemoria-master-page .promemoria-status-trigger > svg { width: 11px; height: 11px; flex-shrink: 0; }
 .promemoria-master-page .promemoria-fit-table td:nth-child(12) > div { gap: 2px; flex-wrap: wrap; }
 .promemoria-master-page .promemoria-fit-table td:nth-child(14) button { width: 24px; height: 28px; max-width: 100%; padding: 0; }
+
+.smp-window-drag-bar { display:none; }
+@media (display-mode: window-controls-overlay) {
+  .smp-window-drag-bar { display:flex; align-items:center; box-sizing:border-box; height:max(32px, env(titlebar-area-height, 32px)); padding-left:max(12px, env(titlebar-area-x, 0px)); width:env(titlebar-area-width, 75%); font-size:11px; font-weight:600; color:white; background:#0b4f7d; -webkit-app-region:drag; app-region:drag; user-select:none; }
+  header button,header a,header input { -webkit-app-region:no-drag; app-region:no-drag; }
+}
