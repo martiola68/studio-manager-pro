@@ -330,8 +330,8 @@ const fetchCredenziali = async () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-4 md:p-8">
-      <div className="flex items-center justify-between mb-8">
+    <div className="w-full max-w-none min-w-0 p-3 md:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
             <Key className="w-8 h-8 text-blue-600" />
@@ -371,8 +371,8 @@ const fetchCredenziali = async () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <Table>
+      <div className="bg-white rounded-lg shadow overflow-auto min-w-0">
+        <Table className="min-w-[1100px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-[200px]">Portale</TableHead>
@@ -422,28 +422,28 @@ const fetchCredenziali = async () => {
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-blue-600 hover:underline flex items-center gap-1"
+                        className="text-blue-600 hover:underline flex items-center gap-1 min-w-0 break-all"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {cred.indirizzo_url
                           .replace(/^https?:\/\//, "")
                           .substring(0, 30)}
                         {cred.indirizzo_url.length > 30 ? "..." : ""}
-                        <ExternalLink className="w-3 h-3" />
+                        <ExternalLink className="w-3 h-3 shrink-0" />
                       </a>
                     ) : (
                       <span className="text-gray-400">-</span>
                     )}
                   </TableCell>
 
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm break-all whitespace-normal">
                     {cred.login_utente || "-"}
                   </TableCell>
 
                   <TableCell className="text-sm">
                     {cred.login_pw ? (
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs">
+                        <span className="font-mono text-xs break-all min-w-0">
                           {encryptionEnabled && !hasKey() && isEncrypted(cred.login_pw)
                             ? "🔒"
                             : showPassword[cred.id]
@@ -452,7 +452,7 @@ const fetchCredenziali = async () => {
                         </span>
                         <button
                           onClick={() => toggleShowPassword(cred)}
-                          className="text-gray-400 hover:text-gray-600"
+                          className="text-gray-400 hover:text-gray-600 shrink-0"
                           type="button"
                         >
                           {encryptionEnabled && !hasKey() && isEncrypted(cred.login_pw) ? (
@@ -472,7 +472,7 @@ const fetchCredenziali = async () => {
                   <TableCell className="text-sm font-mono text-xs">
                     {cred.login_pin ? (
                       <div className="flex items-center gap-2">
-                        <span>
+                        <span className="break-all min-w-0">
                           {encryptionEnabled && !hasKey() && isEncrypted(cred.login_pin)
                             ? "🔒"
                             : showPin[cred.id]
@@ -481,7 +481,7 @@ const fetchCredenziali = async () => {
                         </span>
                         <button
                           onClick={() => toggleShowPin(cred)}
-                          className="text-gray-400 hover:text-gray-600"
+                          className="text-gray-400 hover:text-gray-600 shrink-0"
                           type="button"
                         >
                           {encryptionEnabled && !hasKey() && isEncrypted(cred.login_pin) ? (
@@ -498,12 +498,12 @@ const fetchCredenziali = async () => {
                     )}
                   </TableCell>
 
-                  <TableCell className="text-sm text-gray-600 max-w-[200px] truncate">
+                  <TableCell className="text-sm text-gray-600 break-words whitespace-normal">
                     {cred.note || "-"}
                   </TableCell>
 
                   <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       {cred.indirizzo_url && (
                         <Button
                           variant="outline"
