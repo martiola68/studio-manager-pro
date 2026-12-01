@@ -1,0 +1,97 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Controllo e verifica F24</title><link rel="stylesheet" href="stile-smp.css"><style>
+.f24-preview-model{margin-top:16px;background:#fff;border:1px solid #9dc6db;padding:20px;color:#0b5477}
+.f24-preview-model header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #7cc3d8;padding-bottom:8px;margin-bottom:12px}
+.f24-preview-model h3{margin:0;color:#0b5477;font-size:21px}
+.f24-preview-model h4{margin:14px 0 5px;background:#d9eef5;padding:7px 10px;color:#09527c}
+.f24-preview-model table{width:100%;border-collapse:collapse;font:13px Arial,sans-serif}
+.f24-preview-model th,.f24-preview-model td{border-bottom:1px solid #d5e7ee;padding:7px 6px;text-align:left}
+.f24-preview-model td.amount{text-align:right;font-variant-numeric:tabular-nums}
+.f24-preview-model .balance{text-align:right;font-weight:bold;margin:16px 0;font-size:18px}
+@media print{body.f24-print-model .eius-header,body.f24-print-model .ut-hero,body.f24-print-model .ut-back,body.f24-print-model .ut-panel> :not(.f24-stage),body.f24-print-model .f24-stage:not([data-screen="reverse"]),body.f24-print-model .f24-stage[data-screen="reverse"]>.f24-slab> :not(.f24-preview-model),body.f24-print-model .eius-footer,body.f24-print-model .legal-modal{display:none!important}body.f24-print-model .f24-stage[data-screen="reverse"]{display:block!important}body.f24-print-model .ut-panel,body.f24-print-model .f24-slab{border:0!important;padding:0!important;margin:0!important;box-shadow:none!important}body.f24-print-model .f24-preview-model{border:none!important;padding:0!important;display:block!important}.f24-preview-model h4{break-after:avoid}}
+
+
+/* Correzione esclusiva stampa, non cambia la pagina a schermo */
+.eius-print-header{display:none}
+@media print{
+  @page{size:A4 portrait;margin:11mm 12mm 12mm}
+  html,html body.ut-page{height:auto!important;min-height:0!important;overflow:visible!important;margin:0!important;padding:0!important}
+  html body.ut-page>header,html body.ut-page>nav,
+  html body.ut-page .ut-hero,
+  html body.ut-page>footer#eius-footer-clean.eius-footer,
+  html body.ut-page footer#eius-footer-clean,
+  html body.ut-page>.legal-modal,html body.ut-page #legalModal,
+  html body.ut-page .ut-back,html body.ut-page .ut-actions,
+  html body.ut-page .ut-cta{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;min-height:0!important;margin:0!important;padding:0!important;break-before:auto!important;break-after:auto!important}
+  html body.ut-page main.ut-main{display:block!important;box-sizing:border-box!important;max-width:none!important;width:100%!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;overflow:visible!important;break-before:auto!important}
+  html body.ut-page main.ut-main>.ut-panel{border:0!important;box-shadow:none!important;border-radius:0!important;width:100%!important;max-width:none!important;min-height:0!important;height:auto!important;overflow:visible!important;padding:0!important;margin:0!important;break-before:auto!important;break-after:auto!important}
+  html body.ut-page .eius-print-header{display:block!important;visibility:visible!important;box-sizing:border-box!important;height:22mm!important;margin:0 0 5mm!important;padding:0 0 3mm!important;border-bottom:1px solid #d5e4ec!important;break-after:avoid!important;page-break-after:avoid!important}
+  html body.ut-page .eius-print-header img{display:block!important;height:17mm!important;max-height:17mm!important;width:auto!important;max-width:100%!important;object-fit:contain!important}
+  html body.ut-page .ut-kicker{display:block!important;margin-top:1mm!important}
+  html body.ut-page .ut-panel h1{break-after:avoid!important}
+  html body.ut-page .ut-result{break-before:avoid!important}
+  html body.ut-page .ut-result table{break-inside:auto!important}
+  html body.ut-page .ut-result tr,html body.ut-page .ut-field{break-inside:avoid!important}
+  html body.ut-page .ut-panel p:last-child{margin-bottom:0!important}
+}
+
+@media print{
+ /* La scheda inversa stampa il modello ricostruito, non i moduli di importazione. */
+ html body.ut-page.f24-print-model .eius-print-header--main{display:none!important}
+ html body.ut-page.f24-print-model .f24-stage[data-screen="reverse"]>.f24-slab>.eius-print-header{display:block!important;visibility:visible!important;height:22mm!important;margin:0 0 5mm!important;padding:0 0 3mm!important;border-bottom:1px solid #d5e4ec!important}
+ html body.ut-page.f24-print-model .f24-stage[data-screen="reverse"]>.f24-slab>.eius-print-header img{display:block!important;height:17mm!important;width:auto!important;max-width:100%!important;object-fit:contain!important}
+ html body.ut-page.f24-print-model #f24-reverse-model{break-before:auto!important;break-inside:auto!important}
+ html body.ut-page.f24-print-model .f24-preview-model{break-inside:auto!important}
+ html body.ut-page.f24-print-model #f24-reverse-model table{break-inside:auto!important}
+ html body.ut-page.f24-print-model #f24-reverse-model tr{break-inside:avoid!important}
+}
+</style></head><body class="ut-page"><main class="ut-main"><div class="ut-back"></div>
+<div class="ut-panel"><div aria-hidden="true" class="eius-print-header eius-print-header--main"><span class="smp-print-brand">Studio Manager Pro</span></div>
+<span class="ut-kicker">STUDIO MANAGER PRO · UTILITÀ FISCALI</span><h1>Convertitore e verifica F24</h1>
+<p>Carica il modello F24 in <strong>PDF digitale</strong>, controlla i dati estratti, completa i dati della delega e <strong>genera una fornitura telematica F24A0 da importare nel gestionale</strong>.</p>
+<div class="f24-status"><strong>Tracciato F24A0 per importazione nel gestionale.</strong> La fornitura è predisposta con il <strong>contribuente</strong> come soggetto della fornitura, senza profilo intermediario. La possibilità di importazione dipende dal gestionale utilizzato: questa versione supporta le società (CF di 11 cifre) e le sezioni Erario, INPS, Regioni e IMU. Non trasmettere il file direttamente all’Agenzia.</div>
+<div aria-label="Fasi della verifica" class="f24-tabs" role="tablist"><button aria-selected="true" class="f24-tab active" data-stage="pdf" type="button">1. Importa PDF</button><button aria-selected="false" class="f24-tab" data-stage="review" type="button">2. Controlla dati</button><button aria-selected="false" class="f24-tab" data-stage="tele" type="button">3. Esporta F24A0</button><button aria-selected="false" class="f24-tab" data-stage="reverse" type="button">4. Visualizza F24A0</button></div>
+<section class="f24-stage" data-screen="pdf">
+<div class="f24-slab"><h2>Carica il modello F24 in PDF</h2><p>Il file deve contenere testo selezionabile. Non vengono caricati PDF sul server SMP: l’estrazione avviene nel browser.</p>
+<label class="f24-field">Seleziona file PDF <input accept="application/pdf,.pdf" id="f24-pdf" type="file"/></label>
+<div class="f24-status" id="f24-pdf-status" role="status">Nessun PDF selezionato.</div><div class="f24-controls"><button class="f24-btn secondary" disabled="" id="f24-show-original" type="button">Visualizza PDF importato</button></div><div hidden="" id="f24-preview-wrap" style="margin-top:12px"><iframe id="f24-original-preview" style="width:100%;height:650px;border:1px solid #a9c8e1;border-radius:6px;background:white" title="Anteprima PDF originale F24"></iframe></div>
+<p class="f24-aux">L’estrazione sfrutta la libreria PDF.js distribuita con Studio Manager Pro. La conversione avviene esclusivamente nel browser.</p></div>
+<div class="f24-controls"><button class="f24-btn" disabled="" id="f24-go-review" type="button">Controlla i dati estratti →</button></div>
+</section>
+<section class="f24-stage" data-screen="review" hidden="">
+<div class="f24-slab"><h2>Identificazione della delega</h2><div class="f24-grid">
+<label class="f24-field">Denominazione / contribuente <input autocomplete="off" id="f24-name" placeholder="Ragione sociale"/></label>
+<label class="f24-field">Codice fiscale del contribuente <input autocomplete="off" id="f24-cf" maxlength="16" placeholder="Codice fiscale"/></label>
+<label class="f24-field">Data versamento <input id="f24-date" type="date"/></label>
+<label class="f24-field">Saldo del PDF originale (€) — solo confronto <input id="f24-declared" inputmode="decimal" placeholder="0,00"/></label>
+</div></div>
+<div class="f24-slab"><h2>Righe del modello</h2><p class="f24-aux">La lettura automatica è indicativa e dipende dall'impaginazione del PDF. Controlla ogni sezione, i codici tributo e i segni degli importi prima di usare i dati.</p>
+<div class="f24-scroll"><table class="f24-table"><thead><tr><th>Sezione</th><th>Codice / causale</th><th>Riferimento / Comune</th><th>Anno / periodo</th><th>Dettagli (INPS: sede|matricola)</th><th>Debito (€)</th><th>Credito (€)</th><th>Azioni</th></tr></thead><tbody id="f24-rows"></tbody></table></div>
+<div class="f24-controls f24-hide-print"><button class="f24-btn secondary" id="f24-add" type="button">+ Aggiungi riga</button><button class="f24-btn" id="f24-check" type="button">Verifica quadratura</button><button class="f24-btn secondary" id="f24-download" type="button">Esporta riepilogo CSV</button></div>
+<div class="f24-status" id="f24-check-result" role="status">Il saldo finale viene ricalcolato dalle righe correnti. Eventuali differenze con il PDF originale sono informative e non bloccano la generazione.</div></div>
+<div class="f24-controls f24-hide-print"><button class="f24-btn secondary" id="f24-go-pdf" type="button">← Torna al PDF</button><button class="f24-btn" id="f24-go-tele" type="button">Genera file telematico →</button></div>
+</section>
+<section class="f24-stage" data-screen="tele" hidden="">
+<div class="f24-slab"><h2>Esportazione F24 telematico</h2>
+<p>Il file contiene il <strong>tracciato standard F24A0 (record A/M/V/Z)</strong> predisposto con il contribuente come fornitore della fornitura. Non è necessario caricare un F24 telematico precedente né indicare un intermediario. L’importazione dipende dalle funzionalità e dalle impostazioni del gestionale di destinazione.</p>
+<div class="f24-grid">
+<label class="f24-field">Comune domicilio fiscale contribuente <input id="f24-city" placeholder="ROMA"/></label>
+<label class="f24-field">Provincia <input id="f24-prov" maxlength="2" placeholder="RM"/></label>
+<label class="f24-field">Indirizzo e numero civico <input id="f24-address" placeholder="Via e numero civico"/></label>
+</div>
+<div>
+</div>
+<div class="f24-controls"><button class="f24-btn" id="f24-generate" type="button">Esporta F24A0</button><button class="f24-btn secondary" id="f24-back-review" type="button">← Dati F24</button></div>
+<div aria-live="polite" class="f24-status" id="f24-generation-result">Verifica i dati e genera il file per una prova d’importazione nel gestionale.</div>
+<p class="f24-aux">Il supporto della fornitura F24A0 «contribuente» dipende dal gestionale utilizzato. <strong>Il PDF non contiene normalmente il CAP</strong>: per questa versione di prova i campi tecnici corrispondenti sono lasciati a zero, non a un CAP inventato. Il gestionale potrebbe richiedere un’anagrafica completa o rifiutare il file. Non utilizzarlo per trasmissioni dirette all’Agenzia.</p>
+</div></section>
+<section class="f24-stage" data-screen="reverse" hidden="">
+<div class="f24-slab"><h2>Apri una fornitura F24A0 già elaborata</h2>
+<p>Importa un file telematico F24A0 per ricostruire e visualizzare tutte le deleghe presenti. Puoi scegliere una delega e stamparne il prospetto F24, senza trasmettere dati al server.</p>
+<label class="f24-field">Seleziona file F24A0 <input accept=".txt,.f24,.f24a0,.f1,*/*" id="f24-reverse-file" type="file"/></label>
+<div class="f24-status" id="f24-reverse-status">Nessuna fornitura selezionata.</div>
+<label class="f24-field" style="margin-top:12px">Delega da visualizzare <select disabled="" id="f24-reverse-delega"><option>Importa prima una fornitura</option></select></label>
+<div class="f24-controls"><button class="f24-btn secondary" disabled="" id="f24-reverse-print" type="button">Stampa / salva PDF del modello</button></div>
+<div aria-hidden="true" class="eius-print-header eius-print-header--reverse"><span class="smp-print-brand">Studio Manager Pro</span></div><div aria-live="polite" class="f24-preview-model" id="f24-reverse-model"></div>
+</div></section>
+<div class="f24-slab"><h2>Avvertenza</h2><p class="f24-disclaimer">I dati estratti e i controlli effettuati sono orientativi e devono essere verificati dall'utente rispetto all'originale e alla normativa vigente. Nessuna elaborazione costituisce un'attestazione di conformità del file telematico. La validità per la trasmissione dipende dal superamento dei controlli ufficiali dell'Agenzia delle Entrate. Questa pagina non effettua invii né memorizza i dati nel database dello Studio.</p></div>
+</div></main><script src="eius-f24-core.js"></script><script type="module">import * as pdfjsLib from "./pdf.min.mjs"; window.pdfjsLib=pdfjsLib; pdfjsLib.GlobalWorkerOptions.workerSrc=new URL("./pdf.worker.min.mjs",import.meta.url).href; await import("./eius-f24-verifica.js");</script></body></html>

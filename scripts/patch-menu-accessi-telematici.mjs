@@ -8,7 +8,7 @@ source = source.replace(
   `{ label: "Accessi telematici", icon: <Key className="h-4 w-4" />, children: [`
 );
 
-source = source.replaceAll(`groupLabel: "Utilità"`, `groupLabel: "Accessi telematici"`);
+source = source.replace(/(href: "\/(?:accesso-portali|cassetti-fiscali)"[^\n]*?groupLabel: )"Utilità"/g, '$1"Accessi telematici"');
 source = source.replace(
   `if (pathname?.startsWith("/accesso-portali") || pathname?.startsWith("/cassetti-fiscali")) return "Utilità";`,
   `if (pathname?.startsWith("/accesso-portali") || pathname?.startsWith("/cassetti-fiscali")) return "Accessi telematici";`
@@ -20,8 +20,20 @@ if (!source.includes(`label: "Accessi telematici"`)) {
 if (!source.includes(`return "Accessi telematici";`)) {
   throw new Error("[accessi telematici] resolver ribbon non aggiornato");
 }
-if (source.includes(`label: "Utilità"`)) {
+if (source.includes(`label: "Utilità", icon: <Key`)) {
   throw new Error("[accessi telematici] vecchia etichetta Utilità ancora presente");
+}
+
+// Utilità è un gruppo distinto da Accessi telematici.
+if (!source.includes(`href: "/utilita"`)) {
+  const marker = `          { label: "Cassetti fiscali", href: "/cassetti-fiscali", icon: <FileText className="h-4 w-4" />, groupLabel: "Accessi telematici" },\n        ]},`;
+  if (!source.includes(marker)) throw new Error("[utilita] gruppo accessi telematici non trovato");
+  source = source.replace(marker, marker + `\n        { label: "Utilità", icon: <BarChart3 className="h-4 w-4" />, children: [\n          { label: "Utilità", href: "/utilita", icon: <BarChart3 className="h-4 w-4" />, groupLabel: "Utilità" },\n        ]},`);
+}
+if (!source.includes(`if (pathname?.startsWith("/utilita")) return "Utilità";`)) {
+  const resolver = `if (pathname?.startsWith("/accesso-portali") || pathname?.startsWith("/cassetti-fiscali")) return "Accessi telematici";`;
+  if (!source.includes(resolver)) throw new Error("[utilita] resolver non trovato");
+  source = source.replace(resolver, `if (pathname?.startsWith("/utilita")) return "Utilità";\n    ` + resolver);
 }
 
 fs.writeFileSync(path, source, "utf8");

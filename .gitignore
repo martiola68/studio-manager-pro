@@ -54,3 +54,7 @@ logs
 *.swp
 *.swo
 *~
+
+# PDF.js copiato dalla dipendenza npm durante il build
+/public/utilita-smp/pdf.min.mjs
+/public/utilita-smp/pdf.worker.min.mjs

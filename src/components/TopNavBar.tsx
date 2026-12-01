@@ -282,6 +282,7 @@ export function TopNavBar() {
           { label: "E-mail clienti", href: "/comunicazioni-clienti", icon: <Mail className="h-4 w-4" /> },
           { label: "Accesso Portali", href: "/accesso-portali", icon: <Key className="h-4 w-4" /> },
           { label: "Cassetti Fiscali", href: "/cassetti-fiscali", icon: <FileText className="h-4 w-4" /> },
+          { label: "Utilità", href: "/utilita", icon: <BarChart3 className="h-4 w-4" /> },
         ],
       }],
     },

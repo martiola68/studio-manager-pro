@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rateizzazione avviso bonario - Studio Manager Pro</title>
+<link rel="stylesheet" href="stile-smp.css">
+<style>
+.ut-actions{display:flex;flex-wrap:wrap;gap:9px;margin:20px 0}
+.ut-actions button{border:1px solid #0369a1;padding:10px 15px;border-radius:5px;font-weight:600}
+.ut-primary{background:#0369a1;color:white}.ut-outline{background:#fff;color:#0369a1}
+.ut-field input.ut-money,.ut-field input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+.ut-note,.ut-source{font-size:13px;color:#475569}.ut-result:not(:empty){border:1px solid #bae6fd;border-radius:6px;padding:14px;background:#f8fafc;margin-top:12px}
+.ut-result table{width:100%;border-collapse:collapse;font-size:13px}.ut-result th,.ut-result td{padding:9px;text-align:right;border-bottom:1px solid #cbd5e1}.ut-result th{background:#475569;color:#fff}.ut-result th:nth-child(-n+2),.ut-result td:nth-child(-n+2){text-align:left}
+.smp-print-brand{display:none}
+@media print{@page{size:A4;margin:13mm}body,html{background:white!important}.ut-main,.ut-panel{width:100%;max-width:none;margin:0;padding:0;border:0;background:white;min-height:0;box-shadow:none}.ut-actions,.ut-disclaimer,.ut-source{display:none!important}.smp-print-brand{display:block;border-bottom:1px solid #cbd5e1;padding-bottom:8px;margin-bottom:12px}.ut-fields{gap:7px}.ut-field,.ut-result tr{break-inside:avoid}.ut-result{background:white!important;overflow:visible}.ut-result table{font-size:10px}.ut-panel h1{break-after:avoid}}
+</style></head>
+<body class="ut-page"><main class="ut-main"><div class="ut-panel">
+<div class="smp-print-brand">Studio Manager Pro</div>
+<span class="ut-kicker">SIMULATORE FISCALE</span><h1>Rateizzazione avviso bonario</h1>
+<p>Simulazione indicativa delle rate trimestrali. Controlla sempre il testo e le scadenze della comunicazione ricevuta.</p>
+<div class="ut-disclaimer">Avvertenza: i risultati hanno carattere orientativo e sono elaborati esclusivamente sui dati inseriti dall’utente. Verificare la documentazione e la normativa applicabile.</div>
+<form data-mode="avviso" id="ut-form"><div class="ut-fields">
+<label class="ut-field"><span>Importo complessivo dovuto (€)</span><input class="ut-money" id="ab_total" inputmode="decimal" type="text"></label>
+<label class="ut-field"><span>Numero rate (1–20)</span><input id="ab_n" min="1" max="20" step="1" type="number" value="4"></label>
+<label class="ut-field"><span>Data ricezione comunicazione</span><input id="ab_received" type="date"></label>
+<label class="ut-field"><span>Scadenza prima rata</span><input id="ab_first" type="date"></label>
+<label class="ut-field"><span>Tasso annuo interessi rate successive (%)</span><input class="ut-money" id="ab_interest" inputmode="decimal" type="text" value="3,50"></label>
+<label class="ut-field"><span>Decorrenza interessi (dalla comunicazione)</span><input id="ab_intereststart" type="date"></label>
+</div>
+<p class="ut-note">La scadenza della prima rata e la decorrenza interessi devono essere verificate sull'atto. La simulazione considera intervalli trimestrali a partire dalla prima scadenza; la calendarizzazione ufficiale può differire. Il tasso è modificabile.</p>
+<div class="ut-actions"><button class="ut-primary" id="calculate" type="button">Calcola</button><button class="ut-outline" onclick="window.print()" type="button">Stampa / salva PDF</button><button class="ut-outline" type="reset">Azzera</button></div></form>
+<div aria-live="polite" class="ut-result" id="ut-result"></div>
+<p class="ut-note">Calcolo locale nel browser: i valori digitati non vengono inviati al database né al sito e-IUS. Puoi utilizzare «Stampa / salva PDF» dal browser.</p>
+<p class="ut-source">Riferimento informativo: <a href="https://www1.agenziaentrate.gov.it/web_app_entrate/comunicazioni_controlli.html" rel="noopener noreferrer" target="_blank">Agenzia delle Entrate — Comunicazioni di irregolarità</a>.</p>
+</div></main><script src="eius-utilita.js"></script></body></html>

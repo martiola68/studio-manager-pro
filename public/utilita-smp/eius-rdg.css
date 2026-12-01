@@ -1,0 +1,102 @@
+/* Modulo autonomo RDG, isolato dal resto del sito e-IUS */
+body.rdg-page .rdg-hero{height:clamp(220px,24vw,435px);background:#eaf1f5 url('assets/riunione-cavour.png') center 49%/cover no-repeat;border-bottom:1px solid #d7e5ee}
+body.rdg-page .rdg-main{background:#fff!important;min-height:0!important;padding:26px 24px 54px!important}
+.rdg-wrap{max-width:1280px;margin:0 auto;color:#0b5680;font:15px/1.5 Arial,sans-serif}
+.rdg-heading,.rdg-card{border:1px solid #a8cde5;border-left:3px solid #e68b4d;border-radius:9px;padding:26px 30px;background:#fff;margin:0 0 16px;box-sizing:border-box}
+.rdg-heading{background:#f9fcff}.rdg-eyebrow{color:#df7737;font-size:12px;letter-spacing:.13em;font-weight:700}
+.rdg-wrap h1{font:400 clamp(29px,3vw,42px)/1.15 Georgia,serif;color:#0b5680;margin:14px 0}
+.rdg-wrap h2{font:700 25px/1.3 Georgia,serif;margin:6px 0 20px;color:#0b5680}.rdg-wrap h3{font:700 17px Georgia,serif;margin:22px 0 12px}
+.rdg-notice{padding:12px 15px;background:#eef7fb;border-left:3px solid #0b5680;border-radius:4px;font-size:13px}
+.rdg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin-bottom:18px}
+.rdg-wrap label{display:block;font-weight:600;color:#09547a;font-size:13px;margin:0 0 12px}
+.rdg-wrap label input,.rdg-wrap label select{display:block;width:100%;font:400 14px Arial,sans-serif;padding:11px 12px;border:1px solid #a8cde5;border-radius:5px;margin-top:6px;min-height:42px;box-sizing:border-box;background:#fff;color:#123e57}
+.rdg-columns{display:grid;grid-template-columns:1fr 1fr;gap:26px}.rdg-columns label{display:grid;grid-template-columns:minmax(0,1fr) 145px;align-items:center;gap:12px;border-bottom:1px solid #e3edf4;padding:5px 0;margin:0}
+.rdg-columns label input{margin:0}.rdg-hint{font-size:13px;color:#416b82}
+.rdg-total{margin:12px 0;padding:11px;display:flex;justify-content:space-between;background:#eaf3fa;font-weight:600;gap:14px}
+.rdg-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:28px}
+.rdg-primary,.rdg-outline{border-radius:5px;padding:11px 18px;border:1px solid #0b5680;cursor:pointer;font-weight:700}
+.rdg-primary{background:#0b5680;color:#fff}.rdg-outline{background:#fff;color:#0b5680}.rdg-outline:disabled{opacity:.5;cursor:not-allowed}
+.rdg-return{color:#0b5680;margin-left:auto;font-size:13px}.rdg-error{color:#ae2525;font-weight:700}
+.rdg-results{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}.rdg-results>div{background:#f3f9fc;padding:20px;border:1px solid #a8cde5;display:flex;flex-direction:column;gap:5px}
+.rdg-results span{font-weight:700}.rdg-results strong{font-size:30px;color:#0b5680}.rdg-results small{font-size:12px;color:#446d83}
+.rdg-result table{border-collapse:collapse;width:100%;font-size:12px;margin-top:12px}.rdg-result td,.rdg-result th{border-bottom:1px solid #dae7ef;padding:5px 9px;text-align:left}.rdg-result td:last-child{text-align:right;white-space:nowrap}
+.rdg-result h3{margin-top:16px}.rdg-print-note{margin-top:20px;font-size:12px;color:#415d6e}.rdg-sign{padding:30px 0 10px;font-size:13px}
+body.checkup-eius .ck-rdg-link{display:block!important;text-align:center;margin-top:20px;color:#0b5680!important;font:700 14px/1.5 Arial,sans-serif!important;padding:10px 9px!important;border:1px solid #aad0e7;border-radius:6px;text-decoration:none;background:#f4faff}
+body.checkup-eius .ck-rdg-link:hover{background:#e6f4fa}
+@media(max-width:850px){.rdg-grid,.rdg-columns,.rdg-results{grid-template-columns:1fr}.rdg-columns label{grid-template-columns:minmax(0,1fr) 120px}.rdg-heading,.rdg-card{padding:18px}.rdg-wrap h2{font-size:23px}body.rdg-page .rdg-main{padding:15px 10px 30px!important}.rdg-return{margin-left:0;width:100%}}
+[hidden]{display:none!important}
+@media print{ @page{size:A4;margin:13mm}body.rdg-page *{visibility:hidden!important}body.rdg-page #rdg-result,body.rdg-page #rdg-result *{visibility:visible!important}body.rdg-page #rdg-result{position:absolute;left:0;top:0;width:100%;border:0!important;padding:0!important;margin:0!important;box-shadow:none!important;color:#111!important}body.rdg-page .rdg-results>div{background:#fff!important}body.rdg-page .rdg-result td,body.rdg-page .rdg-result th{padding:3px 5px}body.rdg-page .rdg-result h2{margin:6px 0}body.rdg-page .rdg-print-note{font-size:10px}body.rdg-page #rdg-result .rdg-sign{break-inside:avoid}body.rdg-page #rdg-result table{break-inside:auto}body.rdg-page #rdg-result tr{break-inside:avoid}}
+
+/* Pagina 6 RDG: tutte le 27 voci di bilancio (importi separati). */
+.rdg-voce-info{background:#edf6fb;border-left:3px solid #0b5680;border-radius:4px;padding:12px 14px;margin:14px 0;font-size:13px;line-height:1.55}
+.rdg-subheading{font-size:12px;color:#49758c;margin:-5px 0 13px}
+.rdg-fields-head{display:grid;grid-template-columns:minmax(0,1fr) 145px;gap:12px;padding:7px 0;border-bottom:2px solid #b3d2e5;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.rdg-fields-head span:last-child{text-align:center}
+.rdg-columns label.rdg-line-item{grid-template-columns:minmax(0,1fr) 145px;gap:12px}
+.rdg-columns label.rdg-line-item span{overflow-wrap:anywhere;line-height:1.25}
+.rdg-columns label.rdg-line-item input{text-align:right;font-variant-numeric:tabular-nums}
+.rdg-columns h3{line-height:1.35}
+@media(max-width:850px){.rdg-fields-head,.rdg-columns label.rdg-line-item{grid-template-columns:minmax(0,1fr) 120px}}
+@media(max-width:420px){.rdg-fields-head,.rdg-columns label.rdg-line-item{grid-template-columns:minmax(0,1fr) 104px;gap:8px}.rdg-columns label.rdg-line-item{font-size:12px}}
+/* RDG 24/11/2026 - importi leggibili e date distinte */
+.rdg-wrap input.rdg-number{text-align:right!important;font-variant-numeric:tabular-nums!important}
+.rdg-outcome{padding:15px 17px;border:1px solid #a8cde5;border-left:4px solid #0b5680;background:#f3f9fc;border-radius:5px;margin:14px 0;line-height:1.5}
+.rdg-outcome strong,.rdg-p1-esito strong{display:block;font-size:16px}
+.rdg-outcome p,.rdg-p1-esito p{margin:7px 0}
+.rdg-positive{border-left-color:#25835a!important}
+.rdg-negative{border-left-color:#b1534c!important}
+#rdg-print-pages{display:none}
+/* Tre pagine A4 esatte, nessuna pagina vuota intermedia o finale */
+@media print{
+ @page{size:A4 portrait;margin:0}
+ html,body{margin:0!important;padding:0!important;background:white!important}
+ body.rdg-page > *{display:none!important}
+ body.rdg-page #rdg-print-pages{display:block!important;position:static!important;visibility:visible!important;width:auto!important;color:#123c55!important}
+ body.rdg-page #rdg-print-pages *{visibility:visible!important}
+ .rdg-sheet{display:block!important;position:relative!important;box-sizing:border-box!important;width:210mm!important;height:297mm!important;overflow:hidden!important;padding:14mm 14mm 16mm!important;break-after:page!important;page-break-after:always!important;background:#fff!important;color:#123c55!important;font:10pt/1.4 Arial,sans-serif!important}
+ .rdg-sheet:last-child{break-after:auto!important;page-break-after:auto!important}
+ .rdg-print-logo{font:24pt Georgia,serif;color:#0b5680;border-bottom:2px solid #e58a4b;padding-bottom:5mm;margin-bottom:8mm}
+ .rdg-print-logo span{font-size:11pt;letter-spacing:.12em;color:#ca7c45}
+ .rdg-print-kicker{font-weight:700;color:#d67a3d;font-size:9pt;letter-spacing:.1em}
+ .rdg-sheet h1{font:25pt Georgia,serif;color:#0b5680;margin:5mm 0 11mm}
+ .rdg-sheet h2{font:19pt Georgia,serif;color:#0b5680;margin:0 0 8mm}
+ .rdg-sheet h3{font:700 10pt Arial,sans-serif;color:#0b5680;margin:0 0 2mm}
+ #rdg-p1-meta p{margin:2mm 0;padding:2mm 0;border-bottom:1px solid #e2edf3}
+ .rdg-print-score{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin:12mm 0}
+ .rdg-print-score>div{border:1px solid #b7d2e2;padding:7mm;color:#0b5680}
+ .rdg-print-score strong{display:block;font:700 23pt Arial,sans-serif;margin-top:4mm}
+ .rdg-p1-esito{padding:7mm;border:1px solid #bbd4e2;border-left:4px solid #0b5680;background:#f7fbfe;line-height:1.6}
+ .rdg-legal{font-size:8pt;color:#657985;margin-top:10mm;line-height:1.5}
+ .rdg-page-no{position:absolute;bottom:9mm;left:14mm;right:14mm;border-top:1px solid #b9d2e2;padding-top:3mm;text-align:right;font-size:8pt;color:#57768b}
+ .rdg-print-subtitle{color:#56798d;margin:-5mm 0 6mm}
+ .rdg-p2-tables{display:grid;grid-template-columns:1fr 1fr;gap:7mm;align-items:start}
+ .rdg-print-table{margin-bottom:6mm}
+ .rdg-print-table table,.rdg-formula-totals{width:100%;border-collapse:collapse;font-size:8.3pt}
+ .rdg-print-table td,.rdg-print-table th,.rdg-formula-totals td{border-bottom:1px solid #dde8ef;padding:2.3mm 1mm;vertical-align:top}
+ .rdg-print-table td:last-child,.rdg-print-table th:last-child,.rdg-formula-totals td:last-child{text-align:right;white-space:nowrap}
+ .rdg-print-table .rdg-total-row{font-weight:700;background:#edf6fc}
+ .rdg-formula{padding:6mm;margin-bottom:6mm;border:1px solid #b7d2e2;background:#f8fbfd}
+ .rdg-formula p{margin:3mm 0}
+ .rdg-formula strong{font:700 19pt Arial,sans-serif;color:#0b5680}
+ .rdg-sign{margin-top:18mm;font-size:10pt}
+}
+
+/* 24/11/2026: solo pulsanti di ritorno e stampa corretta. */
+.rdg-form-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:10px}
+.rdg-form-heading h2{margin:6px 0 10px;flex:1 1 390px}
+.rdg-return,.rdg-return:visited{color:#df7737!important;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+.rdg-return:hover,.rdg-return:focus-visible{color:#bd5724!important}
+.rdg-return-top{white-space:nowrap;margin:11px 0 0 auto}
+@media(max-width:850px){.rdg-form-heading{display:block}.rdg-return-top{display:inline-block;margin:2px 0 18px;white-space:normal}}
+@media print{
+ /* Nascondi realmente i componenti pubblici: il footer globale ha display:grid !important
+    ad alta specificita e in precedenza generava un quarto foglio. */
+ html body.rdg-page header,html body.rdg-page nav,html body.rdg-page main,
+ html body.rdg-page footer#eius-footer-clean.eius-footer,
+ html body.rdg-page .legal-modal,html body.rdg-page .legal-overlay,
+ html body.rdg-page > script,html body.rdg-page > section:not(.rdg-sheet){display:none!important}
+ html body.rdg-page #rdg-print-pages{display:block!important;overflow:visible!important}
+ html body.rdg-page{min-height:0!important;height:auto!important;overflow:visible!important}
+ html body.rdg-page .rdg-sheet{height:296mm!important;min-height:0!important;max-height:296mm!important}
+ html body.rdg-page .rdg-sheet:last-child{page-break-after:auto!important;break-after:auto!important}
+}
