@@ -216,9 +216,8 @@ const getPrioritaOrder = (priorita?: string | null) => {
     try {
       setSavingStatusId(p.id);
       const updateData = { working_progress: stato, data_completamento: stato === "Completato" ? format(new Date(), "yyyy-MM-dd") : null };
-      const { data, error } = await supabase.from("tbpromemoria").update(updateData).eq("id", p.id).select("id,working_progress,data_completamento").single();
-      if (error) throw error;
-      setPromemoria(prev => prev.map(item => item.id === p.id ? { ...item, ...data } : item));
+      await promemoriaService.updatePromemoria(p.id, updateData);
+      setPromemoria(prev => prev.map(item => item.id === p.id ? { ...item, ...updateData } : item));
       toast({ title: "Successo", description: "Stato del promemoria aggiornato" });
     } catch (error) {
       console.error(error);

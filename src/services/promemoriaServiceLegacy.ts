@@ -470,6 +470,7 @@ async createPromemoria(nuovoPromemoria: {
   data_scadenza?: string;
   priorita?: string;
   working_progress?: string;
+  data_completamento?: string | null;
   destinatario_id?: string | null;
   settore?: string;
   tipo_promemoria_id?: string | null;
