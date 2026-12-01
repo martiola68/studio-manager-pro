@@ -1,0 +1,36 @@
+name: Apply sede lavoro dipendenti DB
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/apply-sede-lavoro-dipendenti-db.yml
+      - supabase/migrations/20261201114800_sede_lavoro_dipendenti.sql
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply targeted migration via direct DB
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \
+            "host=db.ngeltlygytupgdjiagve.supabase.co port=5432 dbname=postgres user=postgres sslmode=require connect_timeout=10" \
+            -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261201114800_sede_lavoro_dipendenti.sql
+
+      - name: Verify column
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          count=$(PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \
+            "host=db.ngeltlygytupgdjiagve.supabase.co port=5432 dbname=postgres user=postgres sslmode=require connect_timeout=10" \
+            -Atc "select count(*) from information_schema.columns where table_schema='public' and table_name='tbdipendenti' and column_name='sede_lavoro';")
+          echo "Column found: $count"
+          test "$count" = "1"
