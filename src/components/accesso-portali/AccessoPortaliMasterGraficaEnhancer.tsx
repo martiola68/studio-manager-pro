@@ -9,6 +9,9 @@ export function AccessoPortaliMasterGraficaEnhancer() {
   return (
     <style jsx global>{`
       .accesso-portali-master-page {
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0;
         background: rgb(241 245 249);
       }
 
@@ -75,6 +78,7 @@ export function AccessoPortaliMasterGraficaEnhancer() {
 
       .accesso-portali-master-page table {
         width: 100% !important;
+        min-width: 1100px;
         table-layout: fixed;
       }
 
@@ -99,6 +103,8 @@ export function AccessoPortaliMasterGraficaEnhancer() {
       .accesso-portali-master-page tbody td {
         padding-top: 6px !important;
         padding-bottom: 6px !important;
+        overflow-wrap: anywhere;
+        white-space: normal;
       }
 
       .accesso-portali-master-page tbody tr:hover td {
@@ -106,19 +112,19 @@ export function AccessoPortaliMasterGraficaEnhancer() {
       }
 
       .accesso-portali-master-page table th:nth-child(1),
-      .accesso-portali-master-page table td:nth-child(1) { width: 15%; }
+      .accesso-portali-master-page table td:nth-child(1) { width: 14%; }
       .accesso-portali-master-page table th:nth-child(2),
-      .accesso-portali-master-page table td:nth-child(2) { width: 20%; }
+      .accesso-portali-master-page table td:nth-child(2) { width: 19%; }
       .accesso-portali-master-page table th:nth-child(3),
-      .accesso-portali-master-page table td:nth-child(3) { width: 16%; }
+      .accesso-portali-master-page table td:nth-child(3) { width: 19%; }
       .accesso-portali-master-page table th:nth-child(4),
-      .accesso-portali-master-page table td:nth-child(4) { width: 14%; }
+      .accesso-portali-master-page table td:nth-child(4) { width: 13%; }
       .accesso-portali-master-page table th:nth-child(5),
-      .accesso-portali-master-page table td:nth-child(5) { width: 8%; }
+      .accesso-portali-master-page table td:nth-child(5) { width: 7%; }
       .accesso-portali-master-page table th:nth-child(6),
-      .accesso-portali-master-page table td:nth-child(6) { width: 17%; }
+      .accesso-portali-master-page table td:nth-child(6) { width: 14%; }
       .accesso-portali-master-page table th:nth-child(7),
-      .accesso-portali-master-page table td:nth-child(7) { width: 10%; }
+      .accesso-portali-master-page table td:nth-child(7) { width: 14%; }
 
       body.master-grafica-accesso-portali [role="dialog"] {
         width: min(92vw, 860px) !important;
