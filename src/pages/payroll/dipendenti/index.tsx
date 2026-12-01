@@ -24,6 +24,7 @@ type Dipendente = {
   email: string | null;
 
   orario_giornaliero: number | null;
+  sede_lavoro?: string | null;
 
 data_assunzione: string | null;
 data_cessazione: string | null;
@@ -174,6 +175,7 @@ setQualifiche(qualificheData ?? []);
           codice_dipendente: dipendente.codice_dipendente,
           codice_soggetto_paghe: dipendente.codice_soggetto_paghe,
             numero_rapporto_paghe: dipendente.numero_rapporto_paghe,
+          ...(isResponsabilePaghe || isGeneralAdmin ? { sede_lavoro: dipendente.sede_lavoro?.trim() || null } : {}),
           data_assunzione: dipendente.data_assunzione || null,
           data_cessazione: dipendente.data_cessazione || null,
             orario_giornaliero: dipendente.orario_giornaliero,
@@ -230,11 +232,12 @@ setQualifiche(qualificheData ?? []);
               </div>
             ) : (
               <div className="overflow-x-auto rounded-md border">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs table-fixed"><colgroup><col style={{width:"12%"}}/><col style={{width:"16%"}}/><col style={{width:"11%"}}/><col style={{width:"9%"}}/><col style={{width:"9%"}}/><col style={{width:"6%"}}/><col style={{width:"11%"}}/><col style={{width:"11%"}}/><col style={{width:"4%"}}/>{isGeneralAdmin && <col style={{width:"5%"}}/>}<col style={{width:"6%"}}/></colgroup>
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="p-2 text-left">Dipendente</th>
                       <th className="p-2 text-left">Email</th>
+                      <th className="p-2 text-left">Sede di lavoro</th>
                      <th className="p-2 text-left">Cod. ditta</th>
                       <th className="p-2 text-left">Cod. dip.</th>
                       <th className="p-2 text-left">Ore giorno</th>
@@ -255,7 +258,8 @@ setQualifiche(qualificheData ?? []);
                         <td className="p-2 font-medium">
                           {dip.cognome} {dip.nome}
                         </td>
-                        <td className="p-2">{dip.email}</td>
+                        <td className="p-2 break-all">{dip.email}</td>
+                        <td className="p-2"><Input aria-label={`Sede di lavoro ${dip.cognome ?? ""} ${dip.nome ?? ""}`} placeholder="Comune" value={dip.sede_lavoro ?? ""} disabled={!isResponsabilePaghe && !isGeneralAdmin} onChange={(e) => updateField(dip.id, "sede_lavoro", e.target.value)} className="min-w-[90px]"/></td>
 
                      <td className="p-2">
  <Input

@@ -126,6 +126,9 @@ export function AccessoPortaliMasterGraficaEnhancer() {
       .accesso-portali-master-page table th:nth-child(7),
       .accesso-portali-master-page table td:nth-child(7) { width: 14%; }
 
+      body.master-grafica-accesso-portali .accesso-portali-master-page button.portale-delete-button { background: white !important; color: #dc2626 !important; border: 1px solid #ef4444 !important; box-shadow: none !important; }
+      body.master-grafica-accesso-portali .accesso-portali-master-page button.portale-delete-button svg { color: #dc2626 !important; stroke: #dc2626 !important; }
+      body.master-grafica-accesso-portali .accesso-portali-master-page button.portale-delete-button:hover { background: #fef2f2 !important; }
       body.master-grafica-accesso-portali [role="dialog"] {
         width: min(92vw, 860px) !important;
         max-width: 860px !important;

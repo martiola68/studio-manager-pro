@@ -526,12 +526,14 @@ const fetchCredenziali = async () => {
                       </Button>
 
                       <Button
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         onClick={() => handleDelete(cred.id)}
-                        className="h-8 w-8 p-0 hover:text-red-600 hover:bg-red-50"
+                        title="Elimina portale"
+                        aria-label="Elimina portale"
+                        className="portale-delete-button h-8 w-8 p-0 border-red-500 bg-white text-red-600 hover:text-red-700 hover:bg-red-50"
                       >
-                        <Trash2 className="w-4 h-4 text-gray-500" />
+                        <Trash2 className="w-4 h-4 text-red-600" />
                       </Button>
                     </div>
                   </TableCell>
