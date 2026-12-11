@@ -615,8 +615,8 @@ export default function CalendarioScadenzePage() {
         <title>Calendario Scadenze - Studio Manager Pro</title>
       </Head>
 
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
+      <div className="calendario-layout" style={{display:"grid",gridTemplateRows:"auto auto auto minmax(0, 1fr)",gap:10,height:"100%",minHeight:0,minWidth:0,overflow:"hidden",paddingTop:10,boxSizing:"border-box"}}>
+        <div className="calendario-heading flex items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">Calendario Scadenze</h1>
             <p className="text-gray-500 mt-1">Gestione scadenze personalizzate e varie</p>
@@ -626,6 +626,7 @@ export default function CalendarioScadenzePage() {
           </Button>
         </div>
 
+        <div className="calendario-summary" style={{display:"grid",gridTemplateColumns:"repeat(4, minmax(0, 1fr))",gap:10,minWidth:0}}>
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -678,8 +679,9 @@ export default function CalendarioScadenzePage() {
             </div>
           </CardContent>
         </Card>
+        </div>
 
-        <div className="mb-6">
+        <div className="calendario-filter">
           <Select value={filtroTipo} onValueChange={setFiltroTipo}>
             <SelectTrigger className="w-[250px]">
               <SelectValue placeholder="Filtra per tipo" />
@@ -695,7 +697,7 @@ export default function CalendarioScadenzePage() {
         </div>
 
         {scadenzeFiltrate.length === 0 ? (
-          <Card className="p-12 text-center">
+          <Card className="calendario-empty p-6 text-center" style={{minHeight:0,overflowY:"auto"}}>
             <FileText className="w-16 h-16 mx-auto mb-4 text-gray-400" />
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
               Nessuna scadenza trovata
@@ -715,9 +717,9 @@ export default function CalendarioScadenzePage() {
             )}
           </Card>
         ) : (
-          <Card>
-            <CardContent className="p-0">
-              <div className="relative w-full overflow-auto max-h-[600px]">
+          <Card className="calendario-table-card" style={{display:"flex",flexDirection:"column",minHeight:0,minWidth:0,overflow:"hidden"}}>
+            <CardContent className="p-0 calendario-table-content" style={{display:"flex",flexDirection:"column",flex:"1 1 0%",minHeight:0,minWidth:0,padding:0,overflow:"hidden"}}>
+              <div className="calendario-table-scroll relative w-full" style={{flex:"1 1 0%",minHeight:0,minWidth:0,overflowY:"auto",overflowX:"auto",scrollbarGutter:"stable"}}>
                 <table className="w-full caption-bottom text-sm">
                   <TableHeader className="sticky top-0 z-30 bg-white shadow-sm">
                     <TableRow>
