@@ -54,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: pratica, error: praticaError } = await supabaseAdmin
       .from("tbPraticheAML")
-      .select("id, studio_id, cliente_id, societa_id, data_prossimo_rinnovo")
+      .select("id, studio_id, cliente_id, societa_id, data_prossimo_rinnovo, data_cessazione")
       .eq("id", praticaId)
       .eq("studio_id", user.studio_id)
       .maybeSingle();
@@ -112,6 +112,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ ok: true, controlli: data || [], pratica, adeguataVerifica, periodicitaMesi });
     }
 
+    if (pratica.data_cessazione) return res.status(409).json({error:"Pratica chiusa: AV7 disponibile in sola consultazione."});
     const payload = req.body || {};
     if (!isDate(payload.data_controllo) || payload.data_controllo > new Date().toISOString().slice(0, 10)) {
       return res.status(400).json({ error: "Data del controllo non valida" });

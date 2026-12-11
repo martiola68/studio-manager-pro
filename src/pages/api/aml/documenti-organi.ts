@@ -33,9 +33,10 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   const praticaId=str(req.method==="GET"?req.query.pratica_id:req.body?.pratica_id);
   let av4SoggettoId="";
   if(praticaId){
-    const pratica=await db.from("tbPraticheAML").select("id,av4_corrente_id,av4_id").eq("id",praticaId).eq("cliente_id",clienteId).eq("studio_id",studioId).maybeSingle();
+    const pratica=await db.from("tbPraticheAML").select("id,av4_corrente_id,av4_id,data_cessazione").eq("id",praticaId).eq("cliente_id",clienteId).eq("studio_id",studioId).maybeSingle();
     if(pratica.error)throw pratica.error;
     if(!pratica.data)return res.status(403).json({error:"Pratica AML non appartenente al cliente"});
+    if(pratica.data.data_cessazione)return res.status(409).json({error:"Pratica cessata: documenti conservati nel fascicolo."});
     const av4Id=pratica.data.av4_corrente_id||pratica.data.av4_id;
     let av4Query=db.from("tbAV4").select("soggetto_cliente_id").eq("pratica_id",praticaId).eq("studio_id",studioId);
     av4Query=av4Id?av4Query.eq("id",av4Id):av4Query.order("created_at",{ascending:false}).limit(1);

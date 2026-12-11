@@ -40,6 +40,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let saltati = 0;
 
     for (const alert of alerts || []) {
+      let praticaId=alert.pratica_id;
+      if(!praticaId&&alert.av1_id){const {data:v,error}=await supabaseAdmin.from("tbAV1").select("pratica_id").eq("id",alert.av1_id).eq("studio_id",alert.studio_id).maybeSingle();if(error){saltati++;continue;}praticaId=v?.pratica_id;}
+      if(praticaId){const {data:p,error}=await supabaseAdmin.from("tbPraticheAML").select("data_cessazione").eq("id",praticaId).eq("studio_id",alert.studio_id).maybeSingle();if(error||!p||p.data_cessazione){saltati++;continue;}}
       if (!alert.cliente_id) {
         saltati++;
         continue;

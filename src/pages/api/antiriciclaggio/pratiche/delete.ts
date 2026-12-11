@@ -40,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: pratica, error: praticaError } = await supabaseAdmin
       .from("tbPraticheAML")
-      .select("id, studio_id")
+      .select("id, studio_id, data_cessazione")
       .eq("id", praticaId)
       .eq("studio_id", utente.studio_id)
       .maybeSingle();
@@ -49,6 +49,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!pratica) {
       return res.status(404).json({ ok: false, error: "Pratica AML non trovata" });
     }
+
+    if (pratica.data_cessazione) return res.status(409).json({ok:false,error:"Pratica chiusa: conservazione obbligatoria, eliminazione vietata."});
 
     // Una pratica con controlli costanti storicizzati non si elimina:
     // i documenti devono restare nel fascicolo ai fini della conservazione AML.

@@ -47,10 +47,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (pratica_id) {
       const { data: pratica } = await supabaseAdmin
         .from("tbPraticheAML")
-        .select("studio_id, cliente_id, societa_id")
+        .select("studio_id, cliente_id, societa_id, data_cessazione")
         .eq("id", pratica_id)
         .maybeSingle();
 
+      if (pratica?.data_cessazione) return res.status(200).json({ok:true,sospeso:true});
       finalStudioId = pratica?.studio_id || null;
       finalClienteId = finalClienteId || pratica?.cliente_id || null;
       finalSocietaId = pratica?.societa_id || null;
@@ -59,10 +60,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!finalStudioId && av1_id) {
       const { data: av1 } = await supabaseAdmin
         .from("tbAV1")
-        .select("studio_id, cliente_id")
+        .select("studio_id, cliente_id, pratica_id")
         .eq("id", av1_id)
         .maybeSingle();
 
+      if(av1?.pratica_id){const {data:p,error}=await supabaseAdmin.from("tbPraticheAML").select("data_cessazione").eq("id",av1.pratica_id).maybeSingle();if(error)throw error;if(p?.data_cessazione)return res.status(200).json({ok:true,sospeso:true});}
       finalStudioId = av1?.studio_id || null;
       finalClienteId = finalClienteId || av1?.cliente_id || null;
     }

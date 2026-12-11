@@ -150,6 +150,7 @@ export default function FascicoloDocumentiPage() {
   const [versioniAV1, setVersioniAV1] = useState<Array<{ id: number; DataVerifica: string | null; AV1Conferma: boolean | null; allegato_av1_firmato: string | null; Prestazione: string | null }>>([]);
   const [versioniAV4, setVersioniAV4] = useState<Array<{ id: string; created_at: string | null; compilato_da_cliente: boolean | null; pdf_firmato_cliente: string | null }>>([]);
   const [uploading, setUploading] = useState(false);
+  const [dataCessazione, setDataCessazione] = useState<string|null>(null);
   const [workingDocumentId, setWorkingDocumentId] = useState<string | null>(null);
   const [tipoDocumento, setTipoDocumento] = useState("Documento generico");
   const [regolaDiCondottaRichiesta, setRegolaDiCondottaRichiesta] = useState("");
@@ -536,12 +537,13 @@ body: JSON.stringify({
     : null;
 
 const {data:praticaAttiva,error:praticaAttivaError}=await supabase
-  .from("tbPraticheAML").select("cliente_id").eq("studio_id",studioId).eq("id",pratica_id).maybeSingle();
+  .from("tbPraticheAML").select("cliente_id,data_cessazione").eq("studio_id",studioId).eq("id",pratica_id).maybeSingle();
 if(praticaAttivaError)throw praticaAttivaError;
 if(!praticaAttiva?.cliente_id)throw new Error("Cliente non trovato per la pratica AML.");
 if(clienteIdValue && clienteIdValue!==praticaAttiva.cliente_id)throw new Error("Cliente e pratica AML non corrispondono.");
 const effectiveClienteId=String(praticaAttiva.cliente_id);
 setClienteIdPratica(effectiveClienteId);
+setDataCessazione(praticaAttiva.data_cessazione||null);
 
 let visureRichieste: VisuraTeRichiesta[] = [];
 
@@ -605,7 +607,8 @@ if (av1PrestazioneData?.Prestazione) {
 
 setRegolaDiCondottaRichiesta(regolaDiCondotta);
 
-// Collega anche i documenti già archiviati, senza una seconda copia del PDF.
+// Un fascicolo chiuso viene soltanto letto; nessuna sincronizzazione di documenti.
+if(!praticaAttiva.data_cessazione){
 const {data:{session}}=await supabase.auth.getSession();
 if(!session?.access_token)throw new Error("Sessione non valida per sincronizzare documenti.");
 const responseDoc=await fetch("/api/aml/documenti-organi",{
@@ -619,6 +622,7 @@ const syncKey = `${studioId}|${pratica_id}|${effectiveClienteId}`;
 if (syncedRef.current !== syncKey) {
   await syncDocumentiCollegati(supabase, studioId, pratica_id, effectiveClienteId);
   syncedRef.current = syncKey;
+}
 }
       
 const { data: clienteCheckData } = await supabase
@@ -698,7 +702,7 @@ calcolaStatoFascicolo(
 
   const handleUploadFile = async (file: File) => {
     try {
-     if (!file || typeof pratica_id !== "string" || !pratica_id) return;
+     if (dataCessazione || !file || typeof pratica_id !== "string" || !pratica_id) return;
 
       if (
   tipoDocumento === "Visura camerale" &&
@@ -813,6 +817,7 @@ tipo_documento:
   };
 
   const handleEliminaDocumento = async (doc: DocumentoRow) => {
+    if(dataCessazione)return;
     try {
       const conferma = window.confirm(
         `Vuoi eliminare il documento "${doc.nome_file || "senza nome"}"?`
@@ -981,7 +986,7 @@ useEffect(() => {
 ) : null}
         </div>
       )}</div></details>
-      {clienteIdPratica && typeof pratica_id === "string" && <details className="group mb-5 rounded-lg border border-sky-200 bg-white"><summary className="flex cursor-pointer list-none items-center justify-between p-4 font-semibold [&::-webkit-details-marker]:hidden"><span className="flex flex-wrap items-center gap-2">Documento d'identità – Amministratore associato{statoDocumentoAmministratore&&<span className={"rounded-full px-2 py-0.5 text-xs font-semibold "+(statoDocumentoAmministratore==="Scaduto"?"bg-red-100 text-red-700":statoDocumentoAmministratore==="In scadenza"?"bg-amber-100 text-amber-800":statoDocumentoAmministratore==="Valido"?"bg-emerald-100 text-emerald-700":"bg-slate-100 text-slate-600")}>{statoDocumentoAmministratore}</span>}</span><span className="text-lg text-sky-700 group-open:rotate-180" aria-hidden="true">⌄</span></summary><div className="border-t border-sky-100 p-3"><AmlOrganiDocumenti clienteId={clienteIdPratica} praticaId={pratica_id} onStatoChange={setStatoDocumentoAmministratore} onDocumentoSalvato={async()=>{syncedRef.current=null;await loadData();}} /></div></details>}
+      {!dataCessazione && clienteIdPratica && typeof pratica_id === "string" && <details className="group mb-5 rounded-lg border border-sky-200 bg-white"><summary className="flex cursor-pointer list-none items-center justify-between p-4 font-semibold [&::-webkit-details-marker]:hidden"><span className="flex flex-wrap items-center gap-2">Documento d'identità – Amministratore associato{statoDocumentoAmministratore&&<span className={"rounded-full px-2 py-0.5 text-xs font-semibold "+(statoDocumentoAmministratore==="Scaduto"?"bg-red-100 text-red-700":statoDocumentoAmministratore==="In scadenza"?"bg-amber-100 text-amber-800":statoDocumentoAmministratore==="Valido"?"bg-emerald-100 text-emerald-700":"bg-slate-100 text-slate-600")}>{statoDocumentoAmministratore}</span>}</span><span className="text-lg text-sky-700 group-open:rotate-180" aria-hidden="true">⌄</span></summary><div className="border-t border-sky-100 p-3"><AmlOrganiDocumenti clienteId={clienteIdPratica} praticaId={pratica_id} onStatoChange={setStatoDocumentoAmministratore} onDocumentoSalvato={async()=>{syncedRef.current=null;await loadData();}} /></div></details>}
 
       {typeof pratica_id === "string" && (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -1014,7 +1019,7 @@ useEffect(() => {
                         id: String(v.id), pratica_id, origine: "fascicolo",
                       });
                       if (typeof cliente_id === "string" && cliente_id) params.set("cliente_id", cliente_id);
-                      void router.push(`/antiriciclaggio/modello-av1?${params.toString()}`);
+                      void router.push(dataCessazione?"/antiriciclaggio/stampa-av1?id="+encodeURIComponent(String(v.id)):`/antiriciclaggio/modello-av1?${params.toString()}`);
                     }}>Apri AV1</button>
                 </div>
               ))}
@@ -1039,7 +1044,7 @@ useEffect(() => {
                         id: String(v.id), pratica_id, origine: "fascicolo",
                       });
                       if (typeof cliente_id === "string" && cliente_id) params.set("cliente_id", cliente_id);
-                      void router.push(`/antiriciclaggio/modello-av4?${params.toString()}`);
+                      void router.push(dataCessazione?"/antiriciclaggio/stampa-av4?id="+encodeURIComponent(String(v.id)):`/antiriciclaggio/modello-av4?${params.toString()}`);
                     }}>Apri AV4</button>
                 </div>
               ))}
@@ -1067,7 +1072,7 @@ useEffect(() => {
 
       <div className="mb-4 flex items-end justify-between gap-4">
         <div className="text-sm text-gray-600">
-          Gestione upload, apertura ed eliminazione documenti del fascicolo.
+          {dataCessazione?"Fascicolo chiuso il "+dataCessazione+" · sola consultazione":"Gestione upload, apertura ed eliminazione documenti del fascicolo."}
         </div>
 
         <div className="flex items-end gap-3">
@@ -1078,7 +1083,7 @@ useEffect(() => {
             <select
               value={tipoDocumento}
               onChange={(e) => setTipoDocumento(e.target.value)}
-              disabled={uploading}
+              disabled={uploading||!!dataCessazione||loading}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             >
               {regolaDiCondottaRichiesta ? (
@@ -1105,7 +1110,7 @@ useEffect(() => {
       onChange={(e) =>
         setSocietaDocumentoId(e.target.value)
       }
-      disabled={uploading}
+      disabled={uploading||!!dataCessazione||loading}
       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
     >
       <option value="">
@@ -1128,7 +1133,7 @@ useEffect(() => {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
+              disabled={uploading||!!dataCessazione||loading}
               className={`rounded-lg px-4 py-2 text-sm font-medium text-white ${
                 uploading
                   ? "cursor-not-allowed bg-gray-400"
@@ -1197,7 +1202,7 @@ useEffect(() => {
             ) : (
               documenti.map((doc) => {
                 const isWorking = workingDocumentId === doc.id;
-                const canDelete = doc.origine === "manuale";
+                const canDelete = !dataCessazione && !loading && doc.origine === "manuale";
 
                  return (
                   <tr key={doc.id} className="border-t border-gray-100">

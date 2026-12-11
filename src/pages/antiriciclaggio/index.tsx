@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { getStudioId } from "@/services/getStudioId";
-import { FolderOpen, Trash2 } from "lucide-react";
+import { FolderOpen, Trash2, LockKeyhole } from "lucide-react";
 
 type Cliente = {
   id: string;
@@ -57,6 +57,13 @@ type AV1Row = {
   pratica_id?: string | null;
   societa_id?: string | null;
   stato_pratica?: string | null;
+  data_cessazione?: string | null;
+  motivo_cessazione?: string | null;
+  note_cessazione?: string | null;
+  chiusa_at?: string | null;
+  chiusa_da?: string | null;
+  data_apertura?: string | null;
+  av2_id?: string | null;
   is_pratica_only?: boolean;
   fascicolo_completo?: boolean | null;
   fascicolo_mancanti?: string[];
@@ -72,6 +79,11 @@ type PraticaAMLRow = {
   cliente_id?: string | null;
   societa_id?: string | null;
   data_apertura?: string | null;
+  data_cessazione?: string | null;
+  motivo_cessazione?: string | null;
+  note_cessazione?: string | null;
+  chiusa_at?: string | null;
+  chiusa_da?: string | null;
   stato?: string | null;
   stato_ciclo?: string | null;
   av1_id?: string | null;
@@ -98,6 +110,12 @@ export default function AntiriciclaggioPage() {
   const [responsabili, setResponsabili] = useState<ResponsabileAV[]>([]);
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState<string | null>(null);
+  const [filtroStato, setFiltroStato] = useState<"attive"|"chiuse"|"tutte">("attive");
+  const [chiusura, setChiusura] = useState<AV1Row|null>(null);
+  const [dataCessazione, setDataCessazione] = useState("");
+  const [motivoCessazione, setMotivoCessazione] = useState("Cessazione incarico professionale");
+  const [noteCessazione, setNoteCessazione] = useState("");
+  const [erroreChiusura, setErroreChiusura] = useState("");
 
   const [societaOptions, setSocietaOptions] = useState<SocietaOption[]>([]);
   const [societaFilter, setSocietaFilter] = useState("");
@@ -162,6 +180,7 @@ export default function AntiriciclaggioPage() {
   };
 
   const getRowClassName = (row: AV1Row) => {
+    if (row.data_cessazione) return "bg-slate-100";
     if (row.is_pratica_only) return "bg-blue-50";
     const scadenzaStatus = getScadenzaStatus(row.ScadenzaVerifica);
     if (scadenzaStatus === "expired") return "bg-red-100";
@@ -179,6 +198,7 @@ export default function AntiriciclaggioPage() {
   };
 
   const getStatoInfo = (row: AV1Row) => {
+    if (row.data_cessazione) return { dotClass: "bg-slate-500", text: "Chiusa · "+formatDate(row.data_cessazione), className: "font-semibold text-slate-700" };
     if (row.is_pratica_only) return { dotClass: "bg-blue-500", text: "Pratica aperta", className: "font-semibold text-blue-700" };
     const scadenzaStatus = getScadenzaStatus(row.ScadenzaVerifica);
     if (scadenzaStatus === "expired") return { dotClass: "bg-red-500", text: "Scaduta", className: "font-bold text-red-700" };
@@ -328,7 +348,7 @@ export default function AntiriciclaggioPage() {
       setLoading(true);
       setRows([]);
       const supabaseAny = getSupabaseClient() as any;
-      const { data: praticheData, error: praticheError } = await supabaseAny.from("tbPraticheAML").select(`id, studio_id, cliente_id, societa_id, data_apertura, data_prossimo_rinnovo, tipo_prestazione, stato, stato_ciclo, av1_id, av1_corrente_id, av2_id, av2_corrente_id, av4_id, av4_corrente_id, tbclienti (id, cod_cliente, ragione_sociale, codice_fiscale, utente_operatore_id, utente_operatore:tbutenti!tbclienti_utente_operatore_id_fkey (nome, cognome))`).eq("societa_id", societaId).order("data_apertura", { ascending: false });
+      const { data: praticheData, error: praticheError } = await supabaseAny.from("tbPraticheAML").select(`id, studio_id, cliente_id, societa_id, data_apertura, data_cessazione, motivo_cessazione, note_cessazione, chiusa_at, chiusa_da, data_prossimo_rinnovo, tipo_prestazione, stato, stato_ciclo, av1_id, av1_corrente_id, av2_id, av2_corrente_id, av4_id, av4_corrente_id, tbclienti (id, cod_cliente, ragione_sociale, codice_fiscale, utente_operatore_id, utente_operatore:tbutenti!tbclienti_utente_operatore_id_fkey (nome, cognome))`).eq("societa_id", societaId).order("data_apertura", { ascending: false });
       if (praticheError) throw praticheError;
       const praticheRows = (praticheData as PraticaAMLRow[]) || [];
       const rowsBase: AV1Row[] = await Promise.all(praticheRows.map(async (pratica) => {
@@ -361,6 +381,13 @@ export default function AntiriciclaggioPage() {
           tbclienti: pratica.tbclienti || null,
           av4_info: av4 || null,
           stato_pratica: pratica.stato || "aperta",
+          data_apertura: pratica.data_apertura || null,
+          data_cessazione: pratica.data_cessazione || null,
+          motivo_cessazione: pratica.motivo_cessazione || null,
+          note_cessazione: pratica.note_cessazione || null,
+          chiusa_at: pratica.chiusa_at || null,
+          chiusa_da: pratica.chiusa_da || null,
+          av2_id: av2?.id ? String(av2.id) : null,
           is_pratica_only: !av1?.id,
         };
       }));
@@ -486,6 +513,8 @@ export default function AntiriciclaggioPage() {
     return rows
       .filter((row) => {
         if (row.societa_id !== societaFilter) return false;
+        if (filtroStato === "attive" && row.data_cessazione) return false;
+        if (filtroStato === "chiuse" && !row.data_cessazione) return false;
         const nomeCliente = String(getCliente(row)?.ragione_sociale || "").trim()
           .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
         if (letteraCliente !== "Tutte" && !nomeCliente.startsWith(letteraCliente)) return false;
@@ -502,7 +531,7 @@ export default function AntiriciclaggioPage() {
         const nomeB = String(clienteB?.ragione_sociale || clienteB?.cod_cliente || clienteB?.codice_fiscale || "").toLowerCase();
         return nomeA.localeCompare(nomeB, "it");
       });
-  }, [rows, societaFilter, canAccessAntiriciclaggio, ricercaCliente, letteraCliente]);
+  }, [rows, societaFilter, canAccessAntiriciclaggio, ricercaCliente, letteraCliente, filtroStato]);
 
   // Una riga per cliente: gli eventuali incarichi diversi sono selezionabili
   // nella stessa riga, senza duplicare il nominativo.
@@ -633,9 +662,36 @@ export default function AntiriciclaggioPage() {
     router.push(`/antiriciclaggio/fascicolo-documenti?${query.toString()}`);
   };
 
+  const oggiRoma = () => new Intl.DateTimeFormat("sv-SE", { timeZone:"Europe/Rome", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
+  const apriChiusura = (row: AV1Row) => {
+    if (!canAccessAntiriciclaggio || !row.pratica_id) return;
+    if (isProtectedSocieta && !sessionStorage.getItem(AML_AV7_PROOF_KEY)) { setPasswordError(""); setAv7ReauthRequired(true); return; }
+    setChiusura(row); setDataCessazione(row.data_cessazione || oggiRoma()); setMotivoCessazione(row.motivo_cessazione || "Cessazione incarico professionale"); setNoteCessazione(row.note_cessazione || ""); setErroreChiusura("");
+  };
+  const confermaChiusura = async () => {
+    if (!chiusura?.pratica_id || chiusura.data_cessazione || workingId) return;
+    setWorkingId(chiusura.pratica_id); setErroreChiusura("");
+    try {
+      const {data:{session}}=await (getSupabaseClient() as any).auth.getSession();
+      if (!session?.access_token) throw new Error("Sessione non valida");
+      const response=await fetch("/api/antiriciclaggio/pratiche/chiudi",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.access_token}`,"x-aml-av7-proof":sessionStorage.getItem(AML_AV7_PROOF_KEY)||""},body:JSON.stringify({pratica_id:chiusura.pratica_id,data_cessazione:dataCessazione,motivo_cessazione:motivoCessazione,note_cessazione:noteCessazione})});
+      const body=await response.json(); if (!response.ok||!body.ok) throw new Error(body.error||"Errore chiusura");
+      setRows(prev=>prev.map(row=>row.pratica_id===chiusura.pratica_id?{...row,...body.chiusura}:row));
+      setChiusura(null);
+    } catch(e:any) {setErroreChiusura(e?.message||"Chiusura non riuscita");} finally {setWorkingId(null);}
+  };
+  const stampaCessazione = () => {
+    if (!chiusura?.data_cessazione) return;
+    const w=window.open("","_blank"); if(!w)return;
+    w.document.title="Attestazione cessazione incarico AML";
+    const h=w.document.createElement("h1"); h.textContent="Attestazione interna di cessazione incarico AML"; w.document.body.appendChild(h);
+    const lines=["Cliente: "+(getCliente(chiusura)?.ragione_sociale||"-"),"Pratica: "+chiusura.pratica_id,"Prestazione: "+(chiusura.Prestazione||"-"),"Data cessazione: "+formatDate(chiusura.data_cessazione),"Motivazione: "+(chiusura.motivo_cessazione||"-"),"Note: "+(chiusura.note_cessazione||"-"),"Registrazione: "+(chiusura.chiusa_at?new Date(chiusura.chiusa_at).toLocaleString("it-IT"):"-"),"Operatore ID: "+(chiusura.chiusa_da||"-"),"La presente attestazione interna non costituisce marca temporale né prova autonoma della data certa in senso giuridico."];
+    lines.forEach(line=>{const p=w.document.createElement("p");p.textContent=line;w.document.body.appendChild(p);});w.document.body.style.cssText="font:14px Arial;max-width:740px;margin:40px auto;line-height:1.6";w.opener=null;w.print();
+  };
   const handleEliminaCompleto = async (row: AV1Row) => {
     if (!canAccessAntiriciclaggio || !row.pratica_id) return;
-    if (!window.confirm("Vuoi eliminare questa pratica AML?")) return;
+    if (row.data_cessazione) return alert("Pratica chiusa: non eliminabile.");
+    if (!window.confirm("Eliminazione definitiva: usare solo per pratiche create per errore, mai per cessazione di un incarico. Confermi?")) return;
     const supabaseAny = getSupabaseClient() as any;
     setWorkingId(row.pratica_id);
     try {
@@ -699,6 +755,7 @@ export default function AntiriciclaggioPage() {
         )}
       </div>
 
+      {canAccessAntiriciclaggio && <div className="mb-3 flex flex-wrap gap-2">{(["attive","chiuse","tutte"] as const).map(f=><button type="button" key={f} onClick={()=>{setFiltroStato(f);setLetteraCliente("Tutte");}} className={`rounded border px-3 py-1.5 text-sm ${filtroStato===f?"bg-sky-700 text-white border-sky-700":"bg-white text-slate-700 border-slate-300"}`}>{f==="attive"?"Pratiche attive":f==="chiuse"?"Pratiche chiuse":"Tutte le pratiche"}</button>)}</div>}
       {canAccessAntiriciclaggio && (
         <div className="mb-4 max-w-md">
           <label className="mb-1 block text-sm font-medium">Ricerca cliente</label>
@@ -802,7 +859,7 @@ export default function AntiriciclaggioPage() {
                         >
                           {group.pratiche.map((pratica) => (
                             <option key={pratica.pratica_id || pratica.id} value={pratica.pratica_id || ""}>
-                              {pratica.Prestazione || "Incarico"} · {formatDate(pratica.DataVerifica)}
+                              {pratica.Prestazione || "Incarico"} · {formatDate(pratica.DataVerifica)}{pratica.data_cessazione?" · Chiusa "+formatDate(pratica.data_cessazione):""}
                             </option>
                           ))}
                         </select>
@@ -811,7 +868,7 @@ export default function AntiriciclaggioPage() {
                   </td>
                   <td className="p-3">{cliente?.utente_operatore ? `${cliente.utente_operatore.nome || ""} ${cliente.utente_operatore.cognome || ""}`.trim() || "-" : "-"}</td>
                   <td className="p-3">{formatDate(row.DataVerifica)}</td>
-                  <td className={`p-3 ${getScadenzaCellClassName(row.ScadenzaVerifica)}`}>{formatDate(row.ScadenzaVerifica)}</td>
+                  <td className={`p-3 ${row.data_cessazione?"text-slate-500":getScadenzaCellClassName(row.ScadenzaVerifica)}`}>{row.data_cessazione?"—":formatDate(row.ScadenzaVerifica)}</td>
                   <td className="p-3 text-center">{formatDate(row.ultimo_av7)}</td>
                   <td className="p-2 text-center">{row.AV1Conferma ? "Sì" : "No"}</td>
                   <td className="p-2 text-center">{row.AV2Confermato ? "Sì" : "No"}</td>
@@ -819,12 +876,13 @@ export default function AntiriciclaggioPage() {
                   <td className="p-2 text-center">{av4Info?.av4_caricato_manualmente ? "Sì" : "-"}</td>
                   <td className="p-2 text-center">{row.av4_firmato_presente ? "Sì" : "No"}</td>
                   <td className="p-3"><div className="flex items-center justify-center gap-3">
-                    <button onClick={() => handleApriAV1(row)} className={`rounded-[28px] bg-white p-1 ${getIconBorderClass(!!row.AV1Conferma)}`}>AV1</button>
-                    <button onClick={() => handleApriAV2(row)} className={`rounded-[28px] bg-white p-1 ${getIconBorderClass(!!row.AV2Confermato)}`}>AV2</button>
-                    <button onClick={() => handleApriAV4(row)} className={`rounded-[28px] bg-white p-1 ${getAV4IconBorderClass(row)}`}>AV4</button>
+                    <button disabled={!!row.data_cessazione&&!row.id} onClick={() => row.data_cessazione ? router.push("/antiriciclaggio/stampa-av1?id="+encodeURIComponent(String(row.id||""))) : handleApriAV1(row)} className={`rounded-[28px] bg-white p-1 ${getIconBorderClass(!!row.AV1Conferma)}`}>AV1</button>
+                    <button disabled={!!row.data_cessazione&&!row.av2_id} onClick={() => row.data_cessazione ? router.push("/antiriciclaggio/stampa-av2?id="+encodeURIComponent(String(row.av2_id||""))) : handleApriAV2(row)} className={`rounded-[28px] bg-white p-1 ${getIconBorderClass(!!row.AV2Confermato)}`}>AV2</button>
+                    <button disabled={!!row.data_cessazione&&!av4Info?.id} onClick={() => row.data_cessazione ? router.push("/antiriciclaggio/stampa-av4?id="+encodeURIComponent(String(av4Info?.id||""))) : handleApriAV4(row)} className={`rounded-[28px] bg-white p-1 ${getAV4IconBorderClass(row)}`}>AV4</button>
                     <button onClick={() => handleApriAV7(row)} className="rounded border border-sky-500 bg-white px-2 py-1 text-xs font-bold text-sky-700" title="Controllo costante e storico">AV7</button>
                     <button onClick={() => handleApriDocumenti(row)} className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-blue-500 bg-white"><FolderOpen className="h-4 w-4 text-blue-600"/></button>
-                    <button onClick={() => handleEliminaCompleto(row)} className="flex h-8 w-8 items-center justify-center rounded-full bg-white"><Trash2 className="h-4 w-4 text-red-500"/></button>
+                    <button type="button" title={row.data_cessazione?"Dettagli cessazione":"Chiudi pratica AML"} aria-label={row.data_cessazione?"Dettagli cessazione":"Chiudi pratica AML"} onClick={()=>apriChiusura(row)} className="flex h-8 w-8 items-center justify-center rounded-full border border-orange-500 bg-white text-orange-600"><LockKeyhole className="h-4 w-4"/></button>
+                    {!row.data_cessazione&&<button title="Elimina pratica errata" onClick={() => handleEliminaCompleto(row)} className="flex h-8 w-8 items-center justify-center rounded-full bg-white"><Trash2 className="h-4 w-4 text-red-500"/></button>}
                   </div></td>
                 </tr>;
               })}
@@ -835,6 +893,15 @@ export default function AntiriciclaggioPage() {
 
 
 
+      {chiusura&&<div role="dialog" aria-modal="true" aria-label="Chiusura pratica AML" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <h2 className="text-xl font-bold text-slate-900">{chiusura.data_cessazione?"Pratica AML chiusa":"Chiudi pratica AML"}</h2><p className="mt-1 text-sm text-slate-600">{getCliente(chiusura)?.ragione_sociale} · {chiusura.Prestazione}</p>
+        <div className="mt-4 space-y-3"><label className="block text-sm">Data cessazione incarico *<input type="date" className="mt-1 block rounded border p-2" value={dataCessazione} min={chiusura.data_apertura?.slice(0,10)} max={oggiRoma()} disabled={!!chiusura.data_cessazione||!!workingId} onChange={e=>setDataCessazione(e.target.value)}/></label>
+        <label className="block text-sm">Motivazione *<select className="mt-1 block w-full rounded border p-2" value={motivoCessazione} disabled={!!chiusura.data_cessazione||!!workingId} onChange={e=>setMotivoCessazione(e.target.value)}>{["Cessazione incarico professionale","Revoca del mandato","Rinuncia all'incarico","Cessazione attività del cliente","Altro"].map(m=><option key={m}>{m}</option>)}</select></label>
+        <label className="block text-sm">Note e riferimenti alla PEC / documento di cessazione<textarea className="mt-1 block w-full rounded border p-2" rows={3} value={noteCessazione} disabled={!!chiusura.data_cessazione||!!workingId} onChange={e=>setNoteCessazione(e.target.value)}/></label>
+        <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Conservazione minima: 10 anni dalla cessazione. Il fascicolo rimane consultabile. Per documentare la data certa allega la PEC o altro documento idoneo al fascicolo prima di chiuderlo. La registrazione interna non equivale a una marca temporale.</p>
+        {chiusura.chiusa_at&&<p className="text-xs text-slate-600">Registrata il {new Date(chiusura.chiusa_at).toLocaleString("it-IT")} · Operatore {chiusura.chiusa_da}</p>}
+        {erroreChiusura&&<p role="alert" className="text-sm text-red-700">{erroreChiusura}</p>}
+        <div className="flex justify-end gap-2"><button type="button" disabled={!!workingId} className="rounded border px-4 py-2" onClick={()=>setChiusura(null)}>Chiudi finestra</button>{chiusura.data_cessazione?<button type="button" className="rounded bg-sky-700 px-4 py-2 text-white" onClick={stampaCessazione}>Stampa attestazione</button>:<button type="button" disabled={!!workingId||!dataCessazione||(motivoCessazione==="Altro"&&!noteCessazione.trim())} onClick={()=>void confermaChiusura()} className="rounded bg-orange-600 px-4 py-2 text-white disabled:opacity-50">{workingId?"Registrazione...":"Conferma cessazione"}</button>}</div></div></div></div>}
     </div>
   );
 }

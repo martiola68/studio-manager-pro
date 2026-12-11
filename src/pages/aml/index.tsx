@@ -10,7 +10,7 @@ import { clienteService } from "@/services/clienteService";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useStudio } from "@/contexts/StudioContext";
 
-type AmlPratica = { id: string; stato?: string | null; stato_ciclo?: string | null; data_apertura?: string | null };
+type AmlPratica = { id: string; data_cessazione?: string | null; stato?: string | null; stato_ciclo?: string | null; data_apertura?: string | null };
 type AmlVerifica = { id: string; ScadenzaVerifica?: string | null; AV1Conferma?: boolean | null };
 type CentralAlert = {
   id: string; titolo?: string | null; cliente?: string | null; origine_modulo?: string | null;
@@ -79,7 +79,7 @@ export default function AmlDashboardPage({smpMode=false}:{smpMode?:boolean} = {}
         }),
         run("Pratiche AML", async () => {
           const { data, error } = await supabase.from("tbPraticheAML")
-            .select("id, stato, stato_ciclo, data_apertura").eq("studio_id", studioId);
+            .select("id, stato, stato_ciclo, data_apertura, data_cessazione").eq("studio_id", studioId);
           if (error) throw error;
           result.practices = (data || []) as AmlPratica[];
         }),
@@ -91,7 +91,7 @@ export default function AmlDashboardPage({smpMode=false}:{smpMode?:boolean} = {}
         }),
         run("Fascicoli AML", async () => {
           const { count, error } = await supabase.from("tbAVFascicoliAlert")
-            .select("id", { count: "exact", head: true }).eq("studio_id", studioId).eq("completo", false);
+            .select("id", { count: "exact", head: true }).eq("studio_id", studioId).eq("completo", false).not("prossimo_alert_at","is",null);
           if (error) throw error;
           result.fascicoliMancanti = count ?? 0;
         }),
@@ -114,7 +114,7 @@ export default function AmlDashboardPage({smpMode=false}:{smpMode?:boolean} = {}
   const statusCounts = useMemo(() => {
     const map = new Map<string,number>();
     for (const p of state.practices || []) {
-      const status = String(p.stato_ciclo || p.stato || "Da classificare").trim();
+      const status = p.data_cessazione?"Chiusa":String(p.stato_ciclo || p.stato || "Da classificare").trim();
       map.set(status, (map.get(status) || 0) + 1);
     }
     return [...map.entries()].sort((a,b)=>b[1]-a[1]);
