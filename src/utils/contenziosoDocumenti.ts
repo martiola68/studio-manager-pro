@@ -50,3 +50,8 @@ export function importoContenzioso(v:string) {
  const n=Number(s.includes(",")?s.replace(/\./g,"").replace(",","."):/^\d{1,3}(\.\d{3})+$/.test(s)?s.replace(/\./g,""):s);
  return Number.isFinite(n)?n:0;
 }
+
+// L'invio richiede almeno un documento di rateizzazione associato.
+export function puoInviareRateizzazione(p: {rateizzato?:boolean;allegato_piano_rateizzazione?:unknown;allegati_modelli_rateizzazione?:unknown}):boolean {
+ return p.rateizzato===true && (!!percorsoDocumento(p.allegato_piano_rateizzazione) || (Array.isArray(p.allegati_modelli_rateizzazione) && p.allegati_modelli_rateizzazione.some(v=>!!percorsoDocumento(v))));
+}

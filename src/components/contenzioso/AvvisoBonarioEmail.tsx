@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import ScadenzaEmailModal,{emailAddresses,uploadScadenzaAllegati} from "@/components/scadenze/ScadenzaEmailModal";
 import {getSupabaseClient} from "@/lib/supabaseClient";
 import {emailService} from "@/services/emailService";
-import {documentiPratica,BUCKET_CONTENZIOSO} from "@/utils/contenziosoDocumenti";
+import {documentiPratica,BUCKET_CONTENZIOSO,puoInviareRateizzazione} from "@/utils/contenziosoDocumenti";
 
 type Props={archivio?:"avvisi"|"cartelle";id:string;pratica:any;nominativo:string;emailCliente?:string|null;onClose:()=>void;onSent:(date:string,warning?:string)=>void};
 export default function AvvisoBonarioEmail({archivio="avvisi",id,pratica,nominativo,emailCliente,onClose,onSent}:Props){
@@ -17,6 +17,7 @@ export default function AvvisoBonarioEmail({archivio="avvisi",id,pratica,nominat
  useEffect(()=>{setTo(emailCliente||"");},[emailCliente]);
  const send=async()=>{
   if(lock.current)return;
+  if(!puoInviareRateizzazione(pratica)){setError("Per inviare la documentazione seleziona Rateizzato = Sì e allega il piano di rateizzazione oppure almeno un modello di pagamento.");return;}
   setError("");
   const a=emailAddresses(to),copies=emailAddresses(cc).filter(x=>!a.includes(x));
   if(a.length!==1){setError("Indica un solo destinatario principale; usa CC per gli altri indirizzi.");return;}

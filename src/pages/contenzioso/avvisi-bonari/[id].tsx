@@ -1,3 +1,4 @@
+import {puoInviareRateizzazione} from "@/utils/contenziosoDocumenti";
 import ContenziosoMoney from "@/components/contenzioso/ContenziosoMoney";
 import RateizzazioneContenzioso from "@/components/contenzioso/RateizzazioneContenzioso";
 import AvvisoBonarioEmail from "@/components/contenzioso/AvvisoBonarioEmail";
@@ -294,6 +295,7 @@ export default function ModificaAvvisoBonario() {
   };
 
 const handleSave = async (sendEmail=false) => {
+    if(sendEmail&&!puoInviareRateizzazione(form)){setErrore("Per inviare la documentazione seleziona Rateizzato = Sì e allega il piano di rateizzazione oppure almeno un modello di pagamento.");return;}
     if(uploadLock.current||saving)return;
   if (!id) return;
 
@@ -792,7 +794,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               Annulla
             </button>
 
-            <button type="button" onClick={()=>void handleSave(true)} disabled={saving||uploading} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50">Salva e invia documentazione</button>
+            <button type="button" onClick={()=>void handleSave(true)} title={puoInviareRateizzazione(form)?"Salva e invia documentazione":"Per inviare la documentazione seleziona Rateizzato = Sì e allega il piano di rateizzazione oppure almeno un modello di pagamento."} disabled={!puoInviareRateizzazione(form)||saving||uploading} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50 disabled:cursor-not-allowed">Salva e invia documentazione</button>
             <button
               type="button"
               onClick={()=>void handleSave()}
@@ -804,7 +806,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
           </div>
         </div>
       </div>
-      {emailId&&<AvvisoBonarioEmail id={emailId} pratica={{...form,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione}} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(date,warning)=>{setEmailId(null);setForm(prev=>({...prev,comunicato_al_cliente:true,data_comunicazione:date}));setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
+      {emailId&&puoInviareRateizzazione(form)&&<AvvisoBonarioEmail id={emailId} pratica={{...form,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione}} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(date,warning)=>{setEmailId(null);setForm(prev=>({...prev,comunicato_al_cliente:true,data_comunicazione:date}));setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
     </div>
   );
 }

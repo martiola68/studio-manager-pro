@@ -80,6 +80,7 @@ export default function ContenziosoIndexPage() {
   const [archivioFiltro, setArchivioFiltro] = useState("all");
   const [tipoFiltro, setTipoFiltro] = useState("all");
   const [statoFiltro, setStatoFiltro] = useState("all");
+  const [cardFiltro,setCardFiltro]=useState<"all"|"totale"|"parziale"|"dovuti"|"respinti"|"scadenza">("all");
 
  async function loadData() {
   const supabase = getSupabaseClient();
@@ -409,7 +410,7 @@ export default function ContenziosoIndexPage() {
   await loadData();
 }
 
-  const filtered = useMemo(() => {
+  const baseFiltered = useMemo(() => {
     return scadenze.filter((row) => {
       const cliente = row.tbclienti?.ragione_sociale || "";
       const numero = getNumero(row);
@@ -425,9 +426,30 @@ export default function ContenziosoIndexPage() {
       const tipoOk = tipoFiltro === "all" || row.tipo_atto_id === tipoFiltro;
       const statoOk = statoFiltro === "all" || stato === statoFiltro;
 
-      return searchOk && tipoOk && statoOk;
+      return searchOk && tipoOk && statoOk && (archivioFiltro==="all"||row.archivio===archivioFiltro);
     });
-  }, [scadenze, search, tipoFiltro, statoFiltro]);
+  }, [scadenze, search, tipoFiltro, statoFiltro, archivioFiltro]);
+
+  function matchesCard(row:Scadenza, key:typeof cardFiltro):boolean {
+    const esito=getResponso(row).trim().toLowerCase();
+    switch(key){
+      case "totale":return esito==="sgravio totale";
+      case "parziale":return esito==="sgravio parziale";
+      case "dovuti":return ["importo totale dovuto","importo dovuto","dovuto"].includes(esito);
+      case "respinti":return esito==="respinto";
+      case "scadenza":return getStatoScadenza(row)==="In scadenza";
+      default:return true;
+    }
+  }
+  const cards:Array<{key:typeof cardFiltro;label:string;color:string}>=[
+    {key:"all",label:"Totale atti",color:"#0369a1"},
+    {key:"totale",label:"Sgravati totali",color:"#15803d"},
+    {key:"parziale",label:"Sgravati parziali",color:"#a16207"},
+    {key:"dovuti",label:"Dovuti",color:"#475569"},
+    {key:"respinti",label:"Respinti",color:"#b91c1c"},
+    {key:"scadenza",label:"In scadenza",color:"#c2410c"}
+  ];
+  const filtered=baseFiltered.filter(row=>matchesCard(row,cardFiltro));
 
   if (loading) {
     return (
@@ -477,14 +499,17 @@ export default function ContenziosoIndexPage() {
         </div>
       </div>
 
-      <div className="mb-4" style={{display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",gap:10}} aria-label="Riepilogo atti filtrati">
-        {[
-          {label:"Totale atti",value:filtered.length,color:"#0369a1"},
-          {label:"Sgravati totali",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="sgravio totale").length,color:"#15803d"},
-          {label:"Sgravati parziali",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="sgravio parziale").length,color:"#a16207"},
-          {label:"Respinti",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="respinto").length,color:"#b91c1c"},
-          {label:"In scadenza",value:filtered.filter(r=>getStatoScadenza(r)==="In scadenza").length,color:"#c2410c"}
-        ].map(c=><div key={c.label} className="rounded-lg border border-sky-200 bg-white px-3 py-2" style={{borderLeft:"4px solid "+c.color,minWidth:0}}><div className="text-xs font-medium" style={{color:c.color}}>{c.label}</div><div className="text-2xl font-semibold" style={{color:c.color}}>{c.value}</div></div>)}
+      <div className="mb-4" style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:10}} aria-label="Riepilogo atti filtrati">
+        {cards.map(c=>{
+          const active=cardFiltro===c.key;
+          const count=baseFiltered.filter(row=>matchesCard(row,c.key)).length;
+          return <button type="button" key={c.key} aria-pressed={active} aria-label={c.label+": "+count} title={c.key==="all"?"Mostra tutti gli atti dei filtri correnti":active?"Rimuovi filtro "+c.label:"Filtra "+c.label} onClick={()=>setCardFiltro(prev=>prev===c.key?"all":c.key)}
+            className="rounded-lg border border-sky-200 bg-white px-3 py-2 text-left transition-colors hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600"
+            style={{borderLeft:"4px solid "+c.color,minWidth:0,cursor:"pointer",outline:active?"2px solid "+c.color:undefined,outlineOffset:active?"-2px":undefined,backgroundColor:active?"#e0f2fe":undefined}}>
+            <div className="text-xs font-medium" style={{color:c.color,overflowWrap:"anywhere"}}>{c.label}</div>
+            <div className="text-2xl font-semibold" style={{color:c.color}}>{count}</div>
+          </button>;
+        })}
       </div>
       <Card className="mb-6">
         <CardHeader>
@@ -543,7 +568,7 @@ export default function ContenziosoIndexPage() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
-            <CardTitle>Elenco atti</CardTitle>
+            <div className="flex items-center gap-3"><CardTitle>Elenco atti</CardTitle>{cardFiltro!=="all"&&<button type="button" onClick={()=>setCardFiltro("all")} className="rounded-md border border-sky-200 px-2 py-1 text-xs text-sky-800">Filtro: {cards.find(c=>c.key===cardFiltro)?.label} · Rimuovi ×</button>}</div>
             <div className="text-xs text-muted-foreground">
               Totale {filtered.length} · Avvisi {filtered.filter(r=>r.archivio==="avvisi").length} · Cartelle {filtered.filter(r=>r.archivio==="cartelle").length} · Processo {filtered.filter(r=>r.archivio==="processo").length}
             </div>

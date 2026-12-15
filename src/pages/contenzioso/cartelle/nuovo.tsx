@@ -1,3 +1,4 @@
+import {puoInviareRateizzazione} from "@/utils/contenziosoDocumenti";
 import AvvisoBonarioEmail from "@/components/contenzioso/AvvisoBonarioEmail";
 import ContenziosoMoney from "@/components/contenzioso/ContenziosoMoney";
 import RateizzazioneContenzioso from "@/components/contenzioso/RateizzazioneContenzioso";
@@ -322,6 +323,7 @@ setTributiConstatazione(
   };
 
   const handleSave = async (sendEmail=false) => {
+    if(sendEmail&&!puoInviareRateizzazione(form)){setErrore("Per inviare la documentazione seleziona Rateizzato = Sì e allega il piano di rateizzazione oppure almeno un modello di pagamento.");return;}
     if(uploadLock.current||saving||(editId&&!editLoaded))return;
     const supabase = getSupabaseClient();
 
@@ -891,7 +893,7 @@ setTributiConstatazione(
       Annulla
     </button>
 
-    <button type="button" onClick={()=>void handleSave(true)} disabled={saving||uploading||!!(editId&&!editLoaded)} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50">Salva e invia documentazione</button>
+    <button type="button" onClick={()=>void handleSave(true)} title={puoInviareRateizzazione(form)?"Salva e invia documentazione":"Per inviare la documentazione seleziona Rateizzato = Sì e allega il piano di rateizzazione oppure almeno un modello di pagamento."} disabled={!puoInviareRateizzazione(form)||saving||uploading||!!(editId&&!editLoaded)} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50 disabled:cursor-not-allowed">Salva e invia documentazione</button>
     <button
       type="button"
       onClick={()=>void handleSave()}
@@ -903,7 +905,7 @@ setTributiConstatazione(
   </div>
 </div>
       </div>
-      {emailId&&<AvvisoBonarioEmail archivio="cartelle" id={emailId} pratica={form} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(_,warning)=>{setEmailId(null);setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
+      {emailId&&puoInviareRateizzazione(form)&&<AvvisoBonarioEmail archivio="cartelle" id={emailId} pratica={form} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(_,warning)=>{setEmailId(null);setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
     </div>
   );
 }
