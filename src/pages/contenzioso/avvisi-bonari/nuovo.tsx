@@ -1,4 +1,5 @@
-import {importoContenzioso} from "@/utils/contenziosoDocumenti";
+import ContenziosoMoney from "@/components/contenzioso/ContenziosoMoney";
+import RateizzazioneContenzioso from "@/components/contenzioso/RateizzazioneContenzioso";
 import { apriDocumentoContenzioso, caricaDocumentoContenzioso, nomeDocumento } from "@/utils/contenziosoDocumenti";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -50,7 +51,7 @@ const initialForm = {
   contestazione: "No",
   tipo_contestazione: "",
   data_invio_contestazione: "",
-  responso: "",
+  responso: "Importo totale dovuto",
   comunicato_al_cliente: false,
   data_comunicazione: "",
   operatore_responsabile_id: "",
@@ -84,17 +85,7 @@ export default function NuovoAvvisoBonario() {
     loadData();
   }, []);
 
- const toNumber=importoContenzioso;
-
-const formatCurrencyInput = (val: string) => {
-  const num = toNumber(val);
-  if (!num) return "";
-
-  return num.toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-};
+ const toNumber=(v:string)=>{const n=Number(v);return Number.isFinite(n)?n:0;};
 
  const addDays = (dateString: string, days: number) => {
   if (!dateString) return "";
@@ -212,8 +203,8 @@ const giorniResidui = calcolaGiorniResidui(dataScadenza);
         [field]: value,
       };
 
-      if(field==="contestazione"&&value==="Importo dovuto"){next.responso="";next.importo_sgravato="0";next.importo_residuo=String(toNumber(next.importo_dovuto));}
-      if(field==="importo_dovuto"&&next.contestazione==="Importo dovuto"){next.importo_sgravato="0";next.importo_residuo=String(toNumber(next.importo_dovuto));return next;}
+      if(next.contestazione==="No"){next.responso="Importo totale dovuto";next.importo_sgravato="0";next.importo_residuo=toNumber(next.importo_dovuto).toFixed(2);return next;}
+      if(field==="contestazione"&&prev.contestazione==="No"){next.responso="";next.importo_sgravato="";next.importo_residuo="0";}
       if (field === "responso" && typeof value === "string") {
         const dovuto = toNumber(next.importo_dovuto);
 
@@ -257,7 +248,7 @@ const giorniResidui = calcolaGiorniResidui(dataScadenza);
         }
 
         if (next.responso === "Sgravio parziale") {
-          next.importo_residuo = String(Math.max(dovuto - sgravato, 0));
+          next.importo_residuo = Math.max(dovuto - sgravato, 0).toFixed(2);
         }
       }
 
@@ -266,7 +257,7 @@ const giorniResidui = calcolaGiorniResidui(dataScadenza);
         const sgravato = toNumber(value);
 
         if (next.responso === "Sgravio parziale") {
-          next.importo_residuo = String(Math.max(dovuto - sgravato, 0));
+          next.importo_residuo = Math.max(dovuto - sgravato, 0).toFixed(2);
         }
       }
 
@@ -361,18 +352,18 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
       data_ricezione: form.data_ricezione,
       giorni_restanti: giorniResidui,
       importo_dovuto: form.importo_dovuto ? toNumber(form.importo_dovuto) : null,
-      importo_sgravato: form.importo_sgravato
+      importo_sgravato: form.contestazione==="No"?0:form.importo_sgravato
         ? toNumber(form.importo_sgravato)
         : null,
-      importo_residuo: form.importo_residuo
+      importo_residuo: form.contestazione==="No"?toNumber(form.importo_dovuto):form.importo_residuo
         ? toNumber(form.importo_residuo)
         : null,
       motivazione: form.motivazione || null,
-      contestazione: form.contestazione==="Importo dovuto"?"No":form.contestazione,
-      ...((schemaRate||form.rateizzato||form.allegato_piano_rateizzazione||form.allegati_modelli_rateizzazione.length||form.contestazione==="Importo dovuto")?{rateizzato:form.rateizzato,allegato_piano_rateizzazione:form.allegato_piano_rateizzazione||null,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione,importo_dovuto_confermato:form.contestazione==="Importo dovuto"}:{}),
+      contestazione: form.contestazione,
+      ...((schemaRate||form.rateizzato||form.allegato_piano_rateizzazione||form.allegati_modelli_rateizzazione.length||form.contestazione==="No")?{rateizzato:form.rateizzato,allegato_piano_rateizzazione:form.allegato_piano_rateizzazione||null,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione,importo_dovuto_confermato:form.contestazione==="No"}:{}),
       tipo_contestazione: form.tipo_contestazione || null,
       data_invio_contestazione: form.data_invio_contestazione || null,
-      responso: form.responso || null,
+      responso: form.contestazione==="No"?null:form.responso || null,
       comunicato_al_cliente: form.comunicato_al_cliente,
       data_comunicazione: form.data_comunicazione || null,
       operatore_responsabile_id: form.operatore_responsabile_id || null,
@@ -569,22 +560,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
             <label className="mb-1 block text-sm font-medium">
               Importo dovuto
             </label>
-         <input
-  type="text"
-  inputMode="decimal"
-  value={form.importo_dovuto}
-  onChange={(e) =>
-    handleChange(
-      "importo_dovuto",
-      e.target.value.replace(/[^0-9.,]/g, "")
-    )
-  }
-  onBlur={() =>
-    handleChange("importo_dovuto", formatCurrencyInput(form.importo_dovuto))
-  }
-  className="w-full rounded-lg border p-2"
-  placeholder="0,00"
-/>
+         <ContenziosoMoney label="Importo dovuto" value={form.importo_dovuto} onChange={v=>handleChange("importo_dovuto",v)}/>
           </div>
 
           <div className="md:col-span-2">
@@ -610,7 +586,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               <option value="No">No</option>
               <option value="Si">Sì</option>
               <option value="Parziale">Parziale</option>
-              <option value="Importo dovuto">Importo dovuto</option>
+
             </select>
           </div>
 
@@ -649,7 +625,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
           <div>
             <label className="mb-1 block text-sm font-medium">Responso</label>
             <select
-              disabled={form.contestazione==="Importo dovuto"}
+              disabled={form.contestazione==="No"}
               value={form.responso}
               onChange={(e) => handleChange("responso", e.target.value)}
               className="w-full rounded-lg border p-2"
@@ -658,6 +634,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               <option value="Sgravio totale">Sgravio totale</option>
               <option value="Sgravio parziale">Sgravio parziale</option>
               <option value="Respinto">Respinto</option>
+              <option value="Importo totale dovuto" disabled={form.contestazione!=="No"}>Importo totale dovuto</option>
             </select>
           </div>
 
@@ -665,34 +642,14 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
             <label className="mb-1 block text-sm font-medium">
               Importo sgravato
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={form.importo_sgravato}
-              onChange={(e) =>
-                handleChange(
-                  "importo_sgravato",
-                  e.target.value.replace(/[^0-9.,]/g, "")
-                )
-              }
-              className="w-full rounded-lg border p-2"
-              disabled={
-                form.responso === "Sgravio totale" ||
-                form.responso === "Respinto"
-              }
-            />
+            <ContenziosoMoney label="Importo sgravato" value={form.importo_sgravato} disabled={form.contestazione==="No"||form.responso==="Sgravio totale"||form.responso==="Respinto"} onChange={v=>handleChange("importo_sgravato",v)}/>
           </div>
 
           <div>
             <label className="mb-1 block text-sm font-medium">
               Importo residuo
             </label>
-            <input
-              type="text"
-              value={form.importo_residuo}
-              disabled
-              className="w-full rounded-lg border bg-gray-100 p-2"
-            />
+            <ContenziosoMoney label="Importo residuo" value={form.importo_residuo} disabled/>
           </div>
 
           <div>
@@ -750,7 +707,6 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
             ["allegato_atto", "Allegato atto"],
             ["allegato_civis", "Allegato CIVIS"],
             ["allegato_responso", "Allegato responso"],
-            ["allegato_piano_rateizzazione", "Piano di rateizzazione"],
           ].map(([field, label]) => {
             const path = form[field as keyof typeof form] as string;
 
@@ -807,22 +763,18 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               </div>
             );
           })}
-          <div className="md:col-span-3 rounded-lg border p-3">
-            <label className="flex items-center gap-3 text-sm font-medium">Rateizzato
-              <select value={form.rateizzato?"Si":"No"} onChange={e=>handleChange("rateizzato",e.target.value==="Si")} className="rounded-lg border p-2"><option value="No">No</option><option value="Si">Sì</option></select>
-            </label>
-            <label className="mt-3 mb-1 block text-sm font-medium">Modelli della rateizzazione (F24 PDF, uno o più file)</label>
-            <input type="file" accept="application/pdf,.pdf" multiple disabled={uploading||saving} className="w-full rounded-lg border p-2" onChange={async e=>{
-              const files=Array.from(e.target.files||[]);e.target.value="";
-              if(!files.length||uploadLock.current||saving)return;
+          <RateizzazioneContenzioso rateizzato={form.rateizzato} setRateizzato={v=>handleChange("rateizzato",v)} plan={form.allegato_piano_rateizzazione} models={form.allegati_modelli_rateizzazione} busy={uploading||saving} 
+            onPlan={file=>void handlePdfUpload("allegato_piano_rateizzazione",file)}
+            onModels={async files=>{
+              if(!form.rateizzato||!files.length||uploadLock.current||saving)return;
               uploadLock.current=true;setUploading(true);setErrore("");
               try{for(const file of files){const path=await caricaDocumentoContenzioso("avvisi-bonari","allegati_modelli_rateizzazione",file);setForm(prev=>({...prev,allegati_modelli_rateizzazione:[...prev.allegati_modelli_rateizzazione,path]}));}}
               catch(err:any){setErrore("Caricamento modelli: "+(err.message||"errore"));}
               finally{uploadLock.current=false;setUploading(false);}
-            }}/>
-            <div className="mt-2 space-y-1">{form.allegati_modelli_rateizzazione.map((path,i)=><div key={path} className="flex items-center gap-2 rounded border p-2 text-sm"><span className="flex-1 break-all">{nomeDocumento(path)}</span><button type="button" className="rounded border px-3 py-1" onClick={()=>openPdf(path)}>Apri</button><button type="button" disabled={uploading||saving} className="rounded border border-red-300 px-3 py-1 text-red-600" onClick={()=>setForm(prev=>({...prev,allegati_modelli_rateizzazione:prev.allegati_modelli_rateizzazione.filter((_,j)=>i!==j)}))}>Elimina</button></div>)}</div>
-            {uploading&&<p role="status" className="mt-2 text-sm text-sky-700">Caricamento PDF in corso…</p>}
-          </div>
+            }}
+            onOpen={p=>void openPdf(p)} onRemovePlan={()=>void removePdf("allegato_piano_rateizzazione",form.allegato_piano_rateizzazione)} onRemoveModel={i=>setForm(prev=>({...prev,allegati_modelli_rateizzazione:prev.allegati_modelli_rateizzazione.filter((_,j)=>i!==j)}))}/>
+          {uploading&&<p role="status" className="md:col-span-3 text-sm text-sky-700">Caricamento PDF in corso…</p>}
+
 
         </div>
 

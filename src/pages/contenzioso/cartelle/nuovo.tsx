@@ -1,3 +1,6 @@
+import AvvisoBonarioEmail from "@/components/contenzioso/AvvisoBonarioEmail";
+import ContenziosoMoney from "@/components/contenzioso/ContenziosoMoney";
+import RateizzazioneContenzioso from "@/components/contenzioso/RateizzazioneContenzioso";
 import { apriDocumentoContenzioso, caricaDocumentoContenzioso, nomeDocumento } from "@/utils/contenziosoDocumenti";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -9,7 +12,7 @@ import {
   getLabelGiorniResidui,
 } from "@/utils/contenziosoScadenze";
 
-type Cliente = { id: string; ragione_sociale: string | null };
+type Cliente = { id: string; ragione_sociale: string | null; email?: string | null };
 type TipoAtto = { id: string; descrizione: string; giorni_scadenza: number };
 
 type TributoConstatazione = {
@@ -37,6 +40,9 @@ export default function NuovaCartella() {
   const router = useRouter();
   const editId=typeof router.query.id==="string"?router.query.id:null;
   const [editLoaded,setEditLoaded]=useState(false);
+  const [emailId,setEmailId]=useState<string|null>(null);
+  const [successo,setSuccesso]=useState("");
+  const [schemaRate,setSchemaRate]=useState(false);
 
   const [studioId, setStudioId] = useState("");
   const [clienti, setClienti] = useState<Cliente[]>([]);
@@ -67,7 +73,7 @@ export default function NuovaCartella() {
     contestabile: "No",
     modalita_contestazione: "",
     data_invio: "",
-    esito_contestazione: "",
+    esito_contestazione: "Importo totale dovuto",
     operatore_responsabile_id: "",
     pratica_chiusa: false,
     genera_ricorso: false,
@@ -75,6 +81,9 @@ export default function NuovaCartella() {
     allegato_cartella: "",
     allegato_autotutela: "",
     allegato_esito: "",
+    rateizzato:false,
+    allegato_piano_rateizzazione:"",
+    allegati_modelli_rateizzazione:[] as string[],
   });
 
   const tipoSelezionato = useMemo(() => {
@@ -106,10 +115,7 @@ export default function NuovaCartella() {
     }
   }, [form.cliente_id]);
 
-  const toNumber = (val: string) => {
-    if (!val) return 0;
-    return parseFloat(val.replace(",", ".")) || 0;
-  };
+  const toNumber=(v:string)=>{const n=Number(v);return Number.isFinite(n)?n:0;};
 
   const handleChange = (field: keyof typeof form, value: any) => {
     setForm((prev) => {
@@ -118,6 +124,8 @@ export default function NuovaCartella() {
         [field]: value,
       };
 
+      if(next.contestabile==="No"){next.esito_contestazione="Importo totale dovuto";next.importo_sgravato="0";next.importo_residuo=toNumber(next.importo_dovuto).toFixed(2);return next;}
+      if(field==="contestabile"&&prev.contestabile==="No"){next.esito_contestazione="";next.importo_sgravato="";next.importo_residuo="0";}
       if (field === "esito_contestazione" && typeof value === "string") {
         const dovuto = toNumber(next.importo_dovuto);
 
@@ -161,7 +169,7 @@ export default function NuovaCartella() {
         }
 
         if (next.esito_contestazione === "Sgravio parziale") {
-          next.importo_residuo = String(Math.max(dovuto - sgravato, 0));
+          next.importo_residuo = Math.max(dovuto - sgravato, 0).toFixed(2);
         }
       }
 
@@ -170,7 +178,7 @@ export default function NuovaCartella() {
         const sgravato = toNumber(value);
 
         if (next.esito_contestazione === "Sgravio parziale") {
-          next.importo_residuo = String(Math.max(dovuto - sgravato, 0));
+          next.importo_residuo = Math.max(dovuto - sgravato, 0).toFixed(2);
         }
       }
 
@@ -205,7 +213,7 @@ export default function NuovaCartella() {
   await Promise.all([
     supabase
       .from("tbclienti")
-      .select("id, ragione_sociale")
+      .select("id, ragione_sociale, email")
       .order("ragione_sociale", { ascending: true }),
 
     (supabase as any)
@@ -247,7 +255,9 @@ setTributiConstatazione(
       if(editId){
         const {data:row,error}=await (supabase as any).from("tbcontenzioso_cartelle").select("*").eq("id",editId).single();
         if(error||!row)throw Error("Cartella non disponibile");
-        setForm(prev=>Object.fromEntries(Object.entries(prev).map(([k,v])=>[k,typeof v==="boolean"?!!row[k]:row[k]==null?"":String(row[k])])) as typeof prev);
+        setSchemaRate(Object.prototype.hasOwnProperty.call(row,"rateizzato"));
+        setForm(prev=>{const next=Object.fromEntries(Object.entries(prev).map(([k,v])=>[k,Array.isArray(v)?(Array.isArray(row[k])?row[k]:[]):typeof v==="boolean"?!!row[k]:row[k]==null?"":String(row[k])])) as typeof prev;if(next.contestabile==="No"){next.esito_contestazione="Importo totale dovuto";next.importo_sgravato="0";next.importo_residuo=String(toNumber(next.importo_dovuto));}return next;});
+        if(router.query.email==="1")setEmailId(editId);
         setEditLoaded(true);
       } else if (cartella?.id) {
         setForm((prev) => ({
@@ -293,11 +303,11 @@ setTributiConstatazione(
       importo_dovuto: avviso?.importo_dovuto
         ? String(avviso.importo_dovuto)
         : prev.importo_dovuto,
-      importo_residuo: !prev.esito_contestazione ? "0" : prev.importo_residuo,
+      importo_residuo: prev.contestabile==="No" ? String(avviso?.importo_dovuto??toNumber(prev.importo_dovuto)) : !prev.esito_contestazione ? "0" : prev.importo_residuo,
     }));
   };
 
-  const handlePdfUpload = async (field: "allegato_cartella" | "allegato_autotutela" | "allegato_esito",file:File|null) => {
+  const handlePdfUpload = async (field: "allegato_cartella" | "allegato_autotutela" | "allegato_esito" | "allegato_piano_rateizzazione",file:File|null) => {
     if(!file||uploadLock.current||saving)return;
     uploadLock.current=true;setUploading(true);setErrore("");
     try{const path=await caricaDocumentoContenzioso("cartelle",field,file);handleChange(field,path);}
@@ -307,11 +317,11 @@ setTributiConstatazione(
 
   const openPdf = async (path:string) => { try { await apriDocumentoContenzioso(path); } catch(e:any) {setErrore(e.message||"Impossibile aprire il PDF.");} };
 
-  const removePdf = async (field:"allegato_cartella" | "allegato_autotutela" | "allegato_esito",path:string) => {
+  const removePdf = async (field:"allegato_cartella" | "allegato_autotutela" | "allegato_esito" | "allegato_piano_rateizzazione",path:string) => {
     if(path&&!uploadLock.current&&!saving)handleChange(field,"");
   };
 
-  const handleSave = async () => {
+  const handleSave = async (sendEmail=false) => {
     if(uploadLock.current||saving||(editId&&!editLoaded))return;
     const supabase = getSupabaseClient();
 
@@ -359,17 +369,18 @@ setTributiConstatazione(
       data_scadenza: dataScadenza || null,
       giorni_restanti: giorniResidui,
       importo_dovuto: form.importo_dovuto ? toNumber(form.importo_dovuto) : null,
-      importo_sgravato: form.importo_sgravato
+      importo_sgravato: form.contestabile==="No"?0:form.importo_sgravato
         ? toNumber(form.importo_sgravato)
         : null,
-      importo_residuo: form.importo_residuo
+      importo_residuo: form.contestabile==="No"?toNumber(form.importo_dovuto):form.importo_residuo
         ? toNumber(form.importo_residuo)
         : null,
       note: form.note || null,
       contestabile: form.contestabile,
       modalita_contestazione: form.modalita_contestazione || null,
       data_invio: form.data_invio || null,
-      esito_contestazione: form.esito_contestazione || null,
+      esito_contestazione: form.contestabile==="No"?null:form.esito_contestazione || null,
+      ...((schemaRate||form.rateizzato||form.allegato_piano_rateizzazione||form.allegati_modelli_rateizzazione.length)?{rateizzato:form.rateizzato,allegato_piano_rateizzazione:form.allegato_piano_rateizzazione||null,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione}:{}),
       operatore_responsabile_id: form.operatore_responsabile_id || null,
       pratica_chiusa: form.pratica_chiusa,
       genera_ricorso: form.genera_ricorso,
@@ -387,6 +398,7 @@ setTributiConstatazione(
       const {data,error}=await (supabase as any).from("tbcontenzioso_cartelle").update(payload).eq("id",editId).select("id").maybeSingle();
       setSaving(false);
       if(error||!data){setErrore(error?.message||"Modifica non autorizzata. Verificare le policy RLS.");return;}
+      if(sendEmail){setEmailId(editId);return;}
       void router.push("/contenzioso");return;
     }
     const response = await fetch("/api/contenzioso/cartelle/create", {
@@ -412,6 +424,7 @@ setTributiConstatazione(
       return;
     }
 
+    if(sendEmail&&result.id){void router.push("/contenzioso/cartelle/"+result.id+"?email=1");return;}
     router.push("/contenzioso");
   };
 
@@ -442,6 +455,7 @@ setTributiConstatazione(
           </button>
         </div>
 
+        {successo&&<div role="status" className="mb-3 rounded border border-green-200 bg-green-50 p-3 text-green-800">{successo}</div>}
         {errore && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {errore}
@@ -614,19 +628,7 @@ setTributiConstatazione(
             <label className="mb-1 block text-sm font-medium">
               Importo dovuto
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={form.importo_dovuto}
-              onChange={(e) =>
-                handleChange(
-                  "importo_dovuto",
-                  e.target.value.replace(/[^0-9.,]/g, "")
-                )
-              }
-              className="w-full rounded-lg border p-2"
-              placeholder="Importo"
-            />
+            <ContenziosoMoney label="Importo dovuto" value={form.importo_dovuto} onChange={v=>handleChange("importo_dovuto",v)}/>
           </div>
 
           <div className="md:col-span-2">
@@ -690,6 +692,7 @@ setTributiConstatazione(
               Esito contestazione
             </label>
             <select
+              disabled={form.contestabile==="No"}
               value={form.esito_contestazione}
               onChange={(e) =>
                 handleChange("esito_contestazione", e.target.value)
@@ -700,6 +703,7 @@ setTributiConstatazione(
               <option value="Sgravio totale">Sgravio totale</option>
               <option value="Sgravio parziale">Sgravio parziale</option>
               <option value="Respinto">Respinto</option>
+              <option value="Importo totale dovuto" disabled={form.contestabile!=="No"}>Importo totale dovuto</option>
             </select>
           </div>
 
@@ -707,34 +711,14 @@ setTributiConstatazione(
             <label className="mb-1 block text-sm font-medium">
               Importo sgravato
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={form.importo_sgravato}
-              onChange={(e) =>
-                handleChange(
-                  "importo_sgravato",
-                  e.target.value.replace(/[^0-9.,]/g, "")
-                )
-              }
-              disabled={
-                form.esito_contestazione === "Sgravio totale" ||
-                form.esito_contestazione === "Respinto"
-              }
-              className="w-full rounded-lg border p-2"
-            />
+            <ContenziosoMoney label="Importo sgravato" value={form.importo_sgravato} disabled={form.contestabile==="No"||form.esito_contestazione==="Sgravio totale"||form.esito_contestazione==="Respinto"} onChange={v=>handleChange("importo_sgravato",v)}/>
           </div>
 
           <div>
             <label className="mb-1 block text-sm font-medium">
               Importo residuo
             </label>
-            <input
-              type="text"
-              value={form.importo_residuo}
-              disabled
-              className="w-full rounded-lg border bg-gray-100 p-2"
-            />
+            <ContenziosoMoney label="Importo residuo" value={form.importo_residuo} disabled/>
           </div>
 
           <div>
@@ -868,6 +852,18 @@ setTributiConstatazione(
               </div>
             );
           })}
+          <RateizzazioneContenzioso rateizzato={form.rateizzato} setRateizzato={v=>handleChange("rateizzato",v)} plan={form.allegato_piano_rateizzazione} models={form.allegati_modelli_rateizzazione} busy={uploading||saving} isCartella
+            onPlan={file=>void handlePdfUpload("allegato_piano_rateizzazione",file)}
+            onModels={async files=>{
+              if(!form.rateizzato||!files.length||uploadLock.current||saving)return;
+              uploadLock.current=true;setUploading(true);setErrore("");
+              try{for(const file of files){const path=await caricaDocumentoContenzioso("cartelle","allegati_modelli_rateizzazione",file);setForm(prev=>({...prev,allegati_modelli_rateizzazione:[...prev.allegati_modelli_rateizzazione,path]}));}}
+              catch(err:any){setErrore("Caricamento modelli: "+(err.message||"errore"));}
+              finally{uploadLock.current=false;setUploading(false);}
+            }}
+            onOpen={p=>void openPdf(p)} onRemovePlan={()=>void removePdf("allegato_piano_rateizzazione",form.allegato_piano_rateizzazione)} onRemoveModel={i=>setForm(prev=>({...prev,allegati_modelli_rateizzazione:prev.allegati_modelli_rateizzazione.filter((_,j)=>i!==j)}))}/>
+          {uploading&&<p role="status" className="md:col-span-3 text-sm text-sky-700">Caricamento PDF in corso…</p>}
+
         </div>
 
        <div className="mt-8 flex items-center justify-between gap-3">
@@ -895,9 +891,10 @@ setTributiConstatazione(
       Annulla
     </button>
 
+    <button type="button" onClick={()=>void handleSave(true)} disabled={saving||uploading||!!(editId&&!editLoaded)} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50">Salva e invia documentazione</button>
     <button
       type="button"
-      onClick={handleSave}
+      onClick={()=>void handleSave()}
       disabled={saving||uploading||!!(editId&&!editLoaded)}
       className="rounded-lg bg-blue-600 px-5 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
     >
@@ -906,6 +903,7 @@ setTributiConstatazione(
   </div>
 </div>
       </div>
+      {emailId&&<AvvisoBonarioEmail archivio="cartelle" id={emailId} pratica={form} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(_,warning)=>{setEmailId(null);setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
     </div>
   );
 }

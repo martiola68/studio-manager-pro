@@ -18,10 +18,11 @@ export function percorsoDocumento(value: unknown): string {
 export function documentiPratica(archivio:string,p:any):DocumentoContenzioso[] {
  const pairs:[string,unknown][] = archivio==="avvisi" ? [
   ["Allegato atto",p.allegato_atto],["Allegato CIVIS",p.allegato_civis],["Allegato responso",p.allegato_responso],
-  ["Piano di rateizzazione",p.allegato_piano_rateizzazione],
-  ...(Array.isArray(p.allegati_modelli_rateizzazione)?p.allegati_modelli_rateizzazione.map((path:unknown,i:number):[string,unknown]=>["Modello rateizzazione "+(i+1),path]):[])
+  ["Piano di rateizzazione",p.rateizzato?p.allegato_piano_rateizzazione:null],
+  ...(p.rateizzato&&Array.isArray(p.allegati_modelli_rateizzazione)?p.allegati_modelli_rateizzazione.map((path:unknown,i:number):[string,unknown]=>["Modello rateizzazione "+(i+1),path]):[])
  ] : archivio==="cartelle" ? [
-  ["Allegato cartella",p.allegato_cartella],["Allegato autotutela",p.allegato_autotutela],["Allegato esito",p.allegato_esito]
+  ["Allegato cartella",p.allegato_cartella],["Allegato autotutela",p.allegato_autotutela],["Allegato esito",p.allegato_esito],["Piano di rateizzazione",p.rateizzato?p.allegato_piano_rateizzazione:null],
+  ...(p.rateizzato&&Array.isArray(p.allegati_modelli_rateizzazione)?p.allegati_modelli_rateizzazione.map((path:unknown,i:number):[string,unknown]=>["Modello di pagamento "+(i+1),path]):[])
  ] : [];
  return pairs.map(([label,value])=>({label,path:percorsoDocumento(value)}));
 }

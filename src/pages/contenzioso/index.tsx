@@ -325,11 +325,13 @@ export default function ContenziosoIndexPage() {
   }
 
   function getContestazione(row: Scadenza) {
-    return row.importo_dovuto_confermato?"Importo dovuto":row.contestazione || row.contestabile || "-";
+    return row.importo_dovuto_confermato||row.contestazione==="Importo dovuto"?"No":row.contestazione || row.contestabile || "-";
   }
 
   function getResponso(row: Scadenza) {
-    return row.importo_dovuto_confermato?"Importo dovuto":row.responso || row.esito_contestazione || "-";
+    if(row.archivio==="avvisi"&&(row.importo_dovuto_confermato||row.contestazione?.trim().toLowerCase()==="no"||row.contestazione==="Importo dovuto"))return "Importo totale dovuto";
+    if(row.archivio==="cartelle"&&row.contestabile?.trim().toLowerCase()==="no")return "Importo totale dovuto";
+    return row.responso || row.esito_contestazione || "-";
   }
 
   function getResponsoClass(responso: string) {

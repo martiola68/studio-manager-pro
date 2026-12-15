@@ -218,7 +218,7 @@ export default function RiepilogoPraticaContenzioso() {
 
         <div className="rounded-xl border p-4">
           <h2 className="mb-3 text-lg font-semibold">Allegati ({getAllegati().filter(([,p])=>!!p).length})</h2>
-          {archivio==="avvisi"&&<p className="mb-3 text-sm">Rateizzato: {pratica.rateizzato?"Sì":"No"}</p>}
+          {(archivio==="avvisi"||archivio==="cartelle")&&<p className="mb-3 text-sm">Rateizzato: {pratica.rateizzato?"Sì":"No"}</p>}
           {erroreAllegato&&<p role="alert" className="mb-3 text-sm text-red-700">{erroreAllegato}</p>}
           {getAllegati().length>0&&!getAllegati().some(([,p])=>p)&&<p className="mb-3 text-sm text-amber-800">Nessun percorso PDF salvato nel record. Seleziona Modifica atto per associare i documenti originali.</p>}
           {(archivio==="avvisi"||archivio==="cartelle")&&<button type="button" className="mb-3 rounded border border-sky-300 px-3 py-1.5 text-sm text-sky-700" onClick={()=>router.push(archivio==="avvisi"?"/contenzioso/avvisi-bonari/"+id:"/contenzioso/cartelle/"+id)}>Modifica atto / allegati</button>}
