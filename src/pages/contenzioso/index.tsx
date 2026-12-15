@@ -41,6 +41,7 @@ type Scadenza = {
   data_ricezione: string | null;
   data_scadenza: string | null;
   contestazione?: string | null;
+  importo_dovuto_confermato?: boolean | null;
   contestabile?: string | null;
   responso?: string | null;
   esito_contestazione?: string | null;
@@ -324,11 +325,11 @@ export default function ContenziosoIndexPage() {
   }
 
   function getContestazione(row: Scadenza) {
-    return row.contestazione || row.contestabile || "-";
+    return row.importo_dovuto_confermato?"Importo dovuto":row.contestazione || row.contestabile || "-";
   }
 
   function getResponso(row: Scadenza) {
-    return row.responso || row.esito_contestazione || "-";
+    return row.importo_dovuto_confermato?"Importo dovuto":row.responso || row.esito_contestazione || "-";
   }
 
   function getResponsoClass(responso: string) {
@@ -474,6 +475,15 @@ export default function ContenziosoIndexPage() {
         </div>
       </div>
 
+      <div className="mb-4" style={{display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",gap:10}} aria-label="Riepilogo atti filtrati">
+        {[
+          {label:"Totale atti",value:filtered.length,color:"#0369a1"},
+          {label:"Sgravati totali",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="sgravio totale").length,color:"#15803d"},
+          {label:"Sgravati parziali",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="sgravio parziale").length,color:"#a16207"},
+          {label:"Respinti",value:filtered.filter(r=>getResponso(r).trim().toLowerCase()==="respinto").length,color:"#b91c1c"},
+          {label:"In scadenza",value:filtered.filter(r=>getStatoScadenza(r)==="In scadenza").length,color:"#c2410c"}
+        ].map(c=><div key={c.label} className="rounded-lg border border-sky-200 bg-white px-3 py-2" style={{borderLeft:"4px solid "+c.color,minWidth:0}}><div className="text-xs font-medium" style={{color:c.color}}>{c.label}</div><div className="text-2xl font-semibold" style={{color:c.color}}>{c.value}</div></div>)}
+      </div>
       <Card className="mb-6">
         <CardHeader>
           <CardTitle>Filtri</CardTitle>
@@ -533,7 +543,7 @@ export default function ContenziosoIndexPage() {
           <div className="flex items-center justify-between gap-4">
             <CardTitle>Elenco atti</CardTitle>
             <div className="text-xs text-muted-foreground">
-              Totale {scadenze.length} · Avvisi {conteggi.avvisi} · Cartelle {conteggi.cartelle} · Processo {conteggi.processo}
+              Totale {filtered.length} · Avvisi {filtered.filter(r=>r.archivio==="avvisi").length} · Cartelle {filtered.filter(r=>r.archivio==="cartelle").length} · Processo {filtered.filter(r=>r.archivio==="processo").length}
             </div>
           </div>
         </CardHeader>

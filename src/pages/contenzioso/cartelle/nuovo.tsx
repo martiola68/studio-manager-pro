@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { apriDocumentoContenzioso, caricaDocumentoContenzioso, nomeDocumento } from "@/utils/contenziosoDocumenti";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { Wand2 } from "lucide-react";
@@ -34,6 +35,8 @@ const TIPO_ATTO_CARTELLA = "Cartella esattoriale";
 
 export default function NuovaCartella() {
   const router = useRouter();
+  const editId=typeof router.query.id==="string"?router.query.id:null;
+  const [editLoaded,setEditLoaded]=useState(false);
 
   const [studioId, setStudioId] = useState("");
   const [clienti, setClienti] = useState<Cliente[]>([]);
@@ -43,6 +46,8 @@ export default function NuovaCartella() {
   const [avvisi, setAvvisi] = useState<AvvisoBonario[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const uploadLock=useRef(false);
+  const [uploading,setUploading]=useState(false);
 
   const [errore, setErrore] = useState("");
 
@@ -90,8 +95,8 @@ export default function NuovaCartella() {
 }, [dataScadenza]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if(router.isReady)void loadData();
+  }, [router.isReady,editId]);
 
   useEffect(() => {
     if (form.cliente_id) {
@@ -239,7 +244,12 @@ setTributiConstatazione(
 
       setUtenti((utentiRes.data || []) as Utente[]);
 
-      if (cartella?.id) {
+      if(editId){
+        const {data:row,error}=await (supabase as any).from("tbcontenzioso_cartelle").select("*").eq("id",editId).single();
+        if(error||!row)throw Error("Cartella non disponibile");
+        setForm(prev=>Object.fromEntries(Object.entries(prev).map(([k,v])=>[k,typeof v==="boolean"?!!row[k]:row[k]==null?"":String(row[k])])) as typeof prev);
+        setEditLoaded(true);
+      } else if (cartella?.id) {
         setForm((prev) => ({
           ...prev,
           tipo_atto_id: cartella.id,
@@ -287,60 +297,22 @@ setTributiConstatazione(
     }));
   };
 
-  const handlePdfUpload = async (
-    field: "allegato_cartella" | "allegato_autotutela" | "allegato_esito",
-    file: File | null
-  ) => {
-    if (!file) return;
-
-    if (file.type !== "application/pdf") {
-      setErrore("Puoi caricare solo file PDF.");
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-    const filePath = `contenzioso/cartelle/${field}_${Date.now()}.pdf`;
-
-    const { error } = await supabase.storage
-      .from(BUCKET)
-      .upload(filePath, file, {
-        cacheControl: "3600",
-        upsert: true,
-      });
-
-    if (error) {
-      console.error(error);
-      setErrore("Errore durante il caricamento del PDF.");
-      return;
-    }
-
-    handleChange(field, filePath);
+  const handlePdfUpload = async (field: "allegato_cartella" | "allegato_autotutela" | "allegato_esito",file:File|null) => {
+    if(!file||uploadLock.current||saving)return;
+    uploadLock.current=true;setUploading(true);setErrore("");
+    try{const path=await caricaDocumentoContenzioso("cartelle",field,file);handleChange(field,path);}
+    catch(e:any){setErrore("Caricamento non riuscito: "+(e.message||"errore storage"));}
+    finally{uploadLock.current=false;setUploading(false);}
   };
 
-  const openPdf = (path: string) => {
-    if (!path) return;
+  const openPdf = async (path:string) => { try { await apriDocumentoContenzioso(path); } catch(e:any) {setErrore(e.message||"Impossibile aprire il PDF.");} };
 
-    const supabase = getSupabaseClient();
-    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-
-    if (data?.publicUrl) {
-      window.open(data.publicUrl, "_blank");
-    }
-  };
-
-  const removePdf = async (
-    field: "allegato_cartella" | "allegato_autotutela" | "allegato_esito",
-    path: string
-  ) => {
-    if (!path) return;
-
-    const supabase = getSupabaseClient();
-    await supabase.storage.from(BUCKET).remove([path]);
-
-    handleChange(field, "");
+  const removePdf = async (field:"allegato_cartella" | "allegato_autotutela" | "allegato_esito",path:string) => {
+    if(path&&!uploadLock.current&&!saving)handleChange(field,"");
   };
 
   const handleSave = async () => {
+    if(uploadLock.current||saving||(editId&&!editLoaded))return;
     const supabase = getSupabaseClient();
 
     setErrore("");
@@ -411,6 +383,12 @@ setTributiConstatazione(
       data: { session },
     } = await supabase.auth.getSession();
 
+    if(editId){
+      const {data,error}=await (supabase as any).from("tbcontenzioso_cartelle").update(payload).eq("id",editId).select("id").maybeSingle();
+      setSaving(false);
+      if(error||!data){setErrore(error?.message||"Modifica non autorizzata. Verificare le policy RLS.");return;}
+      void router.push("/contenzioso");return;
+    }
     const response = await fetch("/api/contenzioso/cartelle/create", {
       method: "POST",
       headers: {
@@ -446,7 +424,7 @@ setTributiConstatazione(
       <div className="mx-auto max-w-7xl rounded-2xl bg-white p-6 shadow">
         <div className="mb-6 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold">Nuova cartella esattoriale</h1>
+            <h1 className="text-2xl font-bold">{editId?"Modifica cartella esattoriale":"Nuova cartella esattoriale"}</h1>
             <p className="text-sm text-gray-500">
               Inserimento cartella collegata al contenzioso
             </p>
@@ -846,7 +824,8 @@ setTributiConstatazione(
                 <div className="flex gap-2">
                   <input
                     type="file"
-                    accept="application/pdf"
+                    accept="application/pdf,.pdf"
+                    disabled={uploading||saving}
                     onChange={(e) =>
                       handlePdfUpload(
                         field as
@@ -861,7 +840,7 @@ setTributiConstatazione(
 
                   <button
                     type="button"
-                    disabled={!path}
+                    disabled={!path||uploading||saving}
                     onClick={() => openPdf(path)}
                     className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40"
                   >
@@ -870,7 +849,7 @@ setTributiConstatazione(
 
                   <button
                     type="button"
-                    disabled={!path}
+                    disabled={!path||uploading||saving}
                     onClick={() =>
                       removePdf(
                         field as
@@ -885,6 +864,7 @@ setTributiConstatazione(
                     Elimina
                   </button>
                 </div>
+                <p className="mt-1 text-xs text-slate-500">{path?"Caricato: "+nomeDocumento(path):"Nessun PDF associato"}</p>
               </div>
             );
           })}
@@ -918,7 +898,7 @@ setTributiConstatazione(
     <button
       type="button"
       onClick={handleSave}
-      disabled={saving}
+      disabled={saving||uploading||!!(editId&&!editLoaded)}
       className="rounded-lg bg-blue-600 px-5 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
     >
       {saving ? "Salvataggio..." : "Salva cartella"}

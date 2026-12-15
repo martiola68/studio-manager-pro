@@ -1,3 +1,4 @@
+import {documentiPratica,apriDocumentoContenzioso,nomeDocumento} from "@/utils/contenziosoDocumenti";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { getSupabaseClient } from "@/lib/supabaseClient";
@@ -88,40 +89,9 @@ export default function RiepilogoPraticaContenzioso() {
     setLoading(false);
   };
 
-  const getAllegati = () => {
-    if (!pratica) return [];
-
-    if (archivio === "avvisi") {
-      return [
-        ["Allegato atto", pratica.allegato_atto],
-        ["Allegato CIVIS", pratica.allegato_civis],
-        ["Allegato responso", pratica.allegato_responso],
-      ];
-    }
-
-    if (archivio === "cartelle") {
-      return [
-        ["Allegato cartella", pratica.allegato_cartella],
-        ["Allegato autotutela", pratica.allegato_autotutela],
-        ["Allegato esito", pratica.allegato_esito],
-      ];
-    }
-
-    return [];
-  };
-
-  const openPdf = (path: string) => {
-    if (!path) return;
-
-    const supabase = getSupabaseClient();
-    const { data } = supabase.storage
-      .from("messaggi-allegati")
-      .getPublicUrl(path);
-
-    if (data?.publicUrl) {
-      window.open(data.publicUrl, "_blank");
-    }
-  };
+  const getAllegati = () => pratica?documentiPratica(String(archivio),pratica).map(d=>[d.label,d.path]):[];
+  const [erroreAllegato,setErroreAllegato]=useState("");
+  const openPdf=async(path:string)=>{setErroreAllegato("");try{await apriDocumentoContenzioso(path);}catch(e:any){setErroreAllegato(e.message||"Documento non disponibile.");}};
 
   if (loading) {
     return <div className="p-6">Caricamento riepilogo pratica...</div>;
@@ -211,7 +181,7 @@ export default function RiepilogoPraticaContenzioso() {
             </div>
             <div>
               <span className="text-gray-500">Importo dovuto: </span>
-              {pratica.importo_dovuto ?? pratica.valore_pratica ?? "-"}
+              {(pratica.importo_dovuto??pratica.valore_pratica)!=null?Number(pratica.importo_dovuto??pratica.valore_pratica).toLocaleString("it-IT",{style:"currency",currency:"EUR"}):"-"}
             </div>
           </div>
         </div>
@@ -247,7 +217,11 @@ export default function RiepilogoPraticaContenzioso() {
         </div>
 
         <div className="rounded-xl border p-4">
-          <h2 className="mb-3 text-lg font-semibold">Allegati</h2>
+          <h2 className="mb-3 text-lg font-semibold">Allegati ({getAllegati().filter(([,p])=>!!p).length})</h2>
+          {archivio==="avvisi"&&<p className="mb-3 text-sm">Rateizzato: {pratica.rateizzato?"Sì":"No"}</p>}
+          {erroreAllegato&&<p role="alert" className="mb-3 text-sm text-red-700">{erroreAllegato}</p>}
+          {getAllegati().length>0&&!getAllegati().some(([,p])=>p)&&<p className="mb-3 text-sm text-amber-800">Nessun percorso PDF salvato nel record. Seleziona Modifica atto per associare i documenti originali.</p>}
+          {(archivio==="avvisi"||archivio==="cartelle")&&<button type="button" className="mb-3 rounded border border-sky-300 px-3 py-1.5 text-sm text-sky-700" onClick={()=>router.push(archivio==="avvisi"?"/contenzioso/avvisi-bonari/"+id:"/contenzioso/cartelle/"+id)}>Modifica atto / allegati</button>}
 
           {getAllegati().length === 0 ? (
             <div className="text-sm text-gray-500">
@@ -259,14 +233,14 @@ export default function RiepilogoPraticaContenzioso() {
                 <div key={label} className="rounded-lg border p-3">
                   <div className="mb-2 font-medium">{label}</div>
 
-                  {path ? (
+                  {path ? (<div><p className="mb-2 break-all text-xs text-slate-500">{nomeDocumento(path)}</p>
                     <button
                       type="button"
                       onClick={() => openPdf(String(path))}
                       className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
                     >
                       Apri allegato
-                    </button>
+                    </button></div>
                   ) : (
                     <div className="text-sm text-gray-500">
                       Non caricato

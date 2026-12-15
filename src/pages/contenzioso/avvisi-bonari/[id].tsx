@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import AvvisoBonarioEmail from "@/components/contenzioso/AvvisoBonarioEmail";
+import {importoContenzioso} from "@/utils/contenziosoDocumenti";
+import { apriDocumentoContenzioso, caricaDocumentoContenzioso, nomeDocumento } from "@/utils/contenziosoDocumenti";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -10,6 +13,7 @@ import {
 type Cliente = {
   id: string;
   ragione_sociale?: string | null;
+  email?: string | null;
 };
 
 type TributoConstatazione = {
@@ -47,6 +51,9 @@ const initialForm = {
   allegato_atto: "",
   allegato_civis: "",
   allegato_responso: "",
+  rateizzato:false,
+  allegato_piano_rateizzazione:"",
+  allegati_modelli_rateizzazione:[] as string[],
 };
 
 export default function ModificaAvvisoBonario() {
@@ -59,23 +66,17 @@ export default function ModificaAvvisoBonario() {
   >([]);
   const [utenti, setUtenti] = useState<Utente[]>([]);
   const [form, setForm] = useState(initialForm);
+  const [emailId,setEmailId]=useState<string|null>(null);
+  const [schemaRate,setSchemaRate]=useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const uploadLock=useRef(false);
+  const [uploading,setUploading]=useState(false);
   const [errore, setErrore] = useState("");
   const [successo, setSuccesso] = useState("");
 
- const toNumber = (val: string) => {
-  if (!val) return 0;
-
-  return (
-    parseFloat(
-      val
-        .replace(/\./g, "")
-        .replace(",", ".")
-    ) || 0
-  );
-};
+ const toNumber=importoContenzioso;
 
 const formatCurrencyInput = (val: string) => {
   const num = toNumber(val);
@@ -126,7 +127,7 @@ const formatCurrencyInput = (val: string) => {
     const [clientiRes, tributiRes, utentiRes, avvisoRes] = await Promise.all([
       supabase
         .from("tbclienti")
-        .select("id, ragione_sociale")
+        .select("id, ragione_sociale, email")
         .order("ragione_sociale", { ascending: true }),
 
       (supabase as any)
@@ -172,6 +173,7 @@ const formatCurrencyInput = (val: string) => {
     }
 
     const row = avvisoRes.data as any;
+    setSchemaRate(Object.prototype.hasOwnProperty.call(row,"rateizzato"));
 
     setClienti((clientiRes.data || []) as Cliente[]);
     setTributiConstatazione((tributiRes.data || []) as TributoConstatazione[]);
@@ -197,7 +199,7 @@ const formatCurrencyInput = (val: string) => {
           ? String(row.importo_residuo)
           : "0",
       motivazione: row.motivazione || "",
-      contestazione: row.contestazione || "No",
+      contestazione: row.importo_dovuto_confermato?"Importo dovuto":row.contestazione || "No",
       tipo_contestazione: row.tipo_contestazione || "",
       data_invio_contestazione: row.data_invio_contestazione || "",
       responso: row.responso || "",
@@ -208,8 +210,12 @@ const formatCurrencyInput = (val: string) => {
       allegato_atto: row.allegato_atto || "",
       allegato_civis: row.allegato_civis || "",
       allegato_responso: row.allegato_responso || "",
+      rateizzato:!!row.rateizzato,
+      allegato_piano_rateizzazione:row.allegato_piano_rateizzazione||"",
+      allegati_modelli_rateizzazione:Array.isArray(row.allegati_modelli_rateizzazione)?row.allegati_modelli_rateizzazione:[],
     });
 
+    if(router.query.email==="1")setEmailId(avvisoId);
     setLoading(false);
   };
 
@@ -220,6 +226,8 @@ const formatCurrencyInput = (val: string) => {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
 
+      if(field==="contestazione"&&value==="Importo dovuto"){next.responso="";next.importo_sgravato="0";next.importo_residuo=String(toNumber(next.importo_dovuto));}
+      if(field==="importo_dovuto"&&next.contestazione==="Importo dovuto"){next.importo_sgravato="0";next.importo_residuo=String(toNumber(next.importo_dovuto));return next;}
       if (field === "responso" && typeof value === "string") {
         const dovuto = toNumber(next.importo_dovuto);
 
@@ -280,72 +288,22 @@ const formatCurrencyInput = (val: string) => {
     });
   };
 
-  const openPdf = async (path: string) => {
-    if (!path) return;
+  const openPdf = async (path:string) => { try { await apriDocumentoContenzioso(path); } catch(e:any) {setErrore(e.message||"Impossibile aprire il PDF.");} };
 
-    const supabase = getSupabaseClient();
-
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(path, 60);
-
-    if (error || !data?.signedUrl) {
-      setErrore("Impossibile aprire il PDF.");
-      return;
-    }
-
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  const removePdf = async (field:"allegato_atto" | "allegato_civis" | "allegato_responso" | "allegato_piano_rateizzazione",path:string) => {
+    if(path&&!uploadLock.current&&!saving)handleChange(field,"");
   };
 
-  const removePdf = async (
-    field: "allegato_atto" | "allegato_civis" | "allegato_responso",
-    path: string
-  ) => {
-    if (!path) return;
-
-    const supabase = getSupabaseClient();
-
-    const { error } = await supabase.storage.from(BUCKET).remove([path]);
-
-    if (error) {
-      setErrore("Errore durante l'eliminazione del PDF.");
-      return;
-    }
-
-    handleChange(field, "");
+  const handlePdfUpload = async (field: "allegato_atto" | "allegato_civis" | "allegato_responso" | "allegato_piano_rateizzazione",file:File|null) => {
+    if(!file||uploadLock.current||saving)return;
+    uploadLock.current=true;setUploading(true);setErrore("");
+    try{const path=await caricaDocumentoContenzioso("avvisi-bonari",field,file);handleChange(field,path);}
+    catch(e:any){setErrore("Caricamento non riuscito: "+(e.message||"errore storage"));}
+    finally{uploadLock.current=false;setUploading(false);}
   };
 
-  const handlePdfUpload = async (
-    field: "allegato_atto" | "allegato_civis" | "allegato_responso",
-    file: File | null
-  ) => {
-    if (!file) return;
-
-    if (file.type !== "application/pdf") {
-      setErrore("Puoi caricare solo file PDF.");
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${field}_${Date.now()}.${fileExt}`;
-    const filePath = `contenzioso/avvisi-bonari/${fileName}`;
-
-    const { error } = await supabase.storage.from(BUCKET).upload(filePath, file, {
-      cacheControl: "3600",
-      upsert: true,
-    });
-
-    if (error) {
-      setErrore("Errore durante il caricamento del PDF.");
-      return;
-    }
-
-    handleChange(field, filePath);
-  };
-
-const handleSave = async () => {
+const handleSave = async (sendEmail=false) => {
+    if(uploadLock.current||saving)return;
   if (!id) return;
 
   const supabase = getSupabaseClient();
@@ -414,7 +372,8 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
       ? toNumber(form.importo_residuo)
       : null,
     motivazione: form.motivazione || null,
-    contestazione: form.contestazione,
+    contestazione: form.contestazione==="Importo dovuto"?"No":form.contestazione,
+      ...((schemaRate||form.rateizzato||form.allegato_piano_rateizzazione||form.allegati_modelli_rateizzazione.length||form.contestazione==="Importo dovuto")?{rateizzato:form.rateizzato,allegato_piano_rateizzazione:form.allegato_piano_rateizzazione||null,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione,importo_dovuto_confermato:form.contestazione==="Importo dovuto"}:{}),
     tipo_contestazione: form.tipo_contestazione || null,
     data_invio_contestazione:
       form.data_invio_contestazione || null,
@@ -429,22 +388,23 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
     allegato_responso: form.allegato_responso || null,
   };
 
-  const { error } = await (supabase as any)
+  const { data:saved,error } = await (supabase as any)
     .from("tbcontenzioso_avvisi_bonari")
     .update(payload)
-    .eq("id", String(id));
+    .eq("id", String(id)).select("id").maybeSingle();
 
   setSaving(false);
 
-  if (error) {
+  if (error||!saved?.id) {
     console.error(error);
     setErrore(
-      error.message ||
+      error?.message ||
         "Errore durante il salvataggio dell'avviso bonario."
     );
     return;
   }
 
+  if(sendEmail){setEmailId(String(saved.id));return;}
   router.push("/contenzioso");
 };
 
@@ -643,6 +603,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               <option value="No">No</option>
               <option value="Si">Sì</option>
               <option value="Parziale">Parziale</option>
+              <option value="Importo dovuto">Importo dovuto</option>
             </select>
           </div>
 
@@ -679,6 +640,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
           <div>
             <label className="mb-1 block text-sm font-medium">Responso</label>
             <select
+              disabled={form.contestazione==="Importo dovuto"}
               value={form.responso}
               onChange={(e) => handleChange("responso", e.target.value)}
               className="w-full rounded-lg border p-2"
@@ -774,6 +736,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
             ["allegato_atto", "Allegato atto"],
             ["allegato_civis", "Allegato CIVIS"],
             ["allegato_responso", "Allegato responso"],
+            ["allegato_piano_rateizzazione", "Piano di rateizzazione"],
           ].map(([field, label]) => {
             const path = form[field as keyof typeof form] as string;
 
@@ -786,13 +749,14 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
                 <div className="flex gap-2">
                   <input
                     type="file"
-                    accept="application/pdf"
+                    accept="application/pdf,.pdf"
+                    disabled={uploading||saving}
                     onChange={(e) =>
                       handlePdfUpload(
                         field as
                           | "allegato_atto"
                           | "allegato_civis"
-                          | "allegato_responso",
+                          | "allegato_responso" | "allegato_piano_rateizzazione",
                         e.target.files?.[0] || null
                       )
                     }
@@ -801,7 +765,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
 
                   <button
                     type="button"
-                    disabled={!path}
+                    disabled={!path||uploading||saving}
                     onClick={() => openPdf(path)}
                     className="rounded-lg border px-4 py-2 text-sm disabled:opacity-40"
                   >
@@ -810,13 +774,13 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
 
                   <button
                     type="button"
-                    disabled={!path}
+                    disabled={!path||uploading||saving}
                     onClick={() =>
                       removePdf(
                         field as
                           | "allegato_atto"
                           | "allegato_civis"
-                          | "allegato_responso",
+                          | "allegato_responso" | "allegato_piano_rateizzazione",
                         path
                       )
                     }
@@ -825,9 +789,27 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
                     Elimina
                   </button>
                 </div>
+                <p className="mt-1 text-xs text-slate-500">{path?"Caricato: "+nomeDocumento(path):"Nessun PDF associato"}</p>
               </div>
             );
           })}
+          <div className="md:col-span-3 rounded-lg border p-3">
+            <label className="flex items-center gap-3 text-sm font-medium">Rateizzato
+              <select value={form.rateizzato?"Si":"No"} onChange={e=>handleChange("rateizzato",e.target.value==="Si")} className="rounded-lg border p-2"><option value="No">No</option><option value="Si">Sì</option></select>
+            </label>
+            <label className="mt-3 mb-1 block text-sm font-medium">Modelli della rateizzazione (F24 PDF, uno o più file)</label>
+            <input type="file" accept="application/pdf,.pdf" multiple disabled={uploading||saving} className="w-full rounded-lg border p-2" onChange={async e=>{
+              const files=Array.from(e.target.files||[]);e.target.value="";
+              if(!files.length||uploadLock.current||saving)return;
+              uploadLock.current=true;setUploading(true);setErrore("");
+              try{for(const file of files){const path=await caricaDocumentoContenzioso("avvisi-bonari","allegati_modelli_rateizzazione",file);setForm(prev=>({...prev,allegati_modelli_rateizzazione:[...prev.allegati_modelli_rateizzazione,path]}));}}
+              catch(err:any){setErrore("Caricamento modelli: "+(err.message||"errore"));}
+              finally{uploadLock.current=false;setUploading(false);}
+            }}/>
+            <div className="mt-2 space-y-1">{form.allegati_modelli_rateizzazione.map((path,i)=><div key={path} className="flex items-center gap-2 rounded border p-2 text-sm"><span className="flex-1 break-all">{nomeDocumento(path)}</span><button type="button" className="rounded border px-3 py-1" onClick={()=>openPdf(path)}>Apri</button><button type="button" disabled={uploading||saving} className="rounded border border-red-300 px-3 py-1 text-red-600" onClick={()=>setForm(prev=>({...prev,allegati_modelli_rateizzazione:prev.allegati_modelli_rateizzazione.filter((_,j)=>i!==j)}))}>Elimina</button></div>)}</div>
+            {uploading&&<p role="status" className="mt-2 text-sm text-sky-700">Caricamento PDF in corso…</p>}
+          </div>
+
         </div>
 
         <div className="mt-8 flex items-center justify-between gap-3">
@@ -855,10 +837,11 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
               Annulla
             </button>
 
+            <button type="button" onClick={()=>void handleSave(true)} disabled={saving||uploading} className="rounded-lg bg-orange-600 px-5 py-2 text-white disabled:opacity-50">Salva e invia documentazione</button>
             <button
               type="button"
-              onClick={handleSave}
-              disabled={saving}
+              onClick={()=>void handleSave()}
+              disabled={saving||uploading}
               className="rounded-lg bg-blue-600 px-5 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {saving ? "Salvataggio..." : "Salva modifiche"}
@@ -866,6 +849,7 @@ if (!form.importo_dovuto || toNumber(form.importo_dovuto) <= 0) {
           </div>
         </div>
       </div>
+      {emailId&&<AvvisoBonarioEmail id={emailId} pratica={{...form,allegati_modelli_rateizzazione:form.allegati_modelli_rateizzazione}} nominativo={clienti.find(c=>c.id===form.cliente_id)?.ragione_sociale||"Cliente"} emailCliente={clienti.find(c=>c.id===form.cliente_id)?.email} onClose={()=>setEmailId(null)} onSent={(date,warning)=>{setEmailId(null);setForm(prev=>({...prev,comunicato_al_cliente:true,data_comunicazione:date}));setSuccesso(warning||"Email inviata al cliente correttamente.");}}/>}
     </div>
   );
 }
