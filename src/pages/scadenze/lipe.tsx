@@ -1,7 +1,7 @@
 import ScadenzaEmailModal, { uploadScadenzaAllegati } from "@/components/scadenze/ScadenzaEmailModal";
 import { emailService } from "@/services/emailService";
 import { useEffect, useState } from "react";
-import { Search, Trash2 } from "lucide-react";
+import { Search, Trash2, Mail } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -624,8 +624,10 @@ export default function ScadenzeLipePage() {
                       <td className={`${baseCellClass} ${groupCellQ4} min-w-[140px] border-r-4 border-r-slate-700`}><Input type="date" value={scadenza.lipe4t_invio || ""} onChange={(e) => handleUpdateValue(scadenza.id, "lipe4t_invio", e.target.value)} className={scadenza.lipe4t_invio ? "h-8 border-green-300 bg-green-200 text-xs text-slate-900" : isInvioMancante(scadenza.lipe4t, scadenza.lipe4t_invio) ? "h-8 border-slate-300 bg-red-600 text-xs text-white" : "h-8 border-slate-300 bg-white text-xs"} /></td>
 
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[100px] border-r-0`}>
-                        {accontoDovuto(scadenza) && <button type="button" className="mr-2 rounded border border-sky-400 bg-white px-2 py-1 text-xs text-sky-700" onClick={() => apriEmailAcconto(scadenza)}>Email acconto</button>}
-                        <button type="button" onClick={() => handleDeleteRecord(scadenza.id, scadenza.nominativo)} className="text-red-600 hover:text-red-800 transition-colors" title={`Elimina ${scadenza.nominativo}`}><Trash2 className="h-4 w-4" /></button>
+                        <div className="flex items-center justify-center gap-3 whitespace-nowrap">
+                          {accontoDovuto(scadenza) && <button type="button" className="inline-flex shrink-0 items-center justify-center text-sky-600 hover:text-sky-800 transition-colors" title="Invia email acconto" aria-label="Invia email acconto" onClick={() => apriEmailAcconto(scadenza)}><Mail className="h-4 w-4" /></button>}
+                          <button type="button" onClick={() => handleDeleteRecord(scadenza.id, scadenza.nominativo)} className="inline-flex shrink-0 items-center justify-center text-red-600 hover:text-red-800 transition-colors" title={`Elimina ${scadenza.nominativo}`}><Trash2 className="h-4 w-4" /></button>
+                        </div>
                       </td>
                     </tr>
                   ))
