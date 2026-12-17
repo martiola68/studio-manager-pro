@@ -394,7 +394,26 @@ export default function ScadenzeLipePage() {
     if (!accontoDovuto(row)) return;
     setEmailTo(""); setEmailCc(""); setEmailFiles([]);
     setEmailSubject("Acconto IVA " + annoConsultazione + " - " + row.nominativo);
-    setEmailMessage("Gentile Cliente,\n\nin allegato trasmettiamo la documentazione relativa all'acconto IVA " + annoConsultazione + ".\n\nCordiali saluti.");
+    const anno = Number(annoConsultazione);
+    const scadenza = new Date(Date.UTC(anno, 11, 27));
+    while (scadenza.getUTCDay() === 0 || scadenza.getUTCDay() === 6) {
+      scadenza.setUTCDate(scadenza.getUTCDate() + 1);
+    }
+    const dataPagamento = new Intl.DateTimeFormat("it-IT", {day:"numeric", month:"long", year:"numeric", timeZone:"UTC"}).format(scadenza);
+    const metodo = row.acconto === "Storico"
+      ? "L'acconto è stato determinato applicando la percentuale dell'88% all'IVA dovuta per il corrispondente periodo di riferimento dell'anno precedente, individuato in base alla periodicità delle liquidazioni IVA."
+      : row.acconto === "Previsionale"
+      ? "L'acconto è stato determinato applicando la percentuale dell'88% all'IVA che si prevede risulterà dovuta per l'ultimo periodo di liquidazione dell'anno in corso, sulla base dei dati disponibili e delle operazioni previste fino al 31 dicembre."
+      : "L'acconto è stato determinato con il metodo effettivo (analitico), mediante una liquidazione straordinaria dell'IVA al 20 dicembre, tenendo conto delle operazioni attive e passive rilevanti ai fini IVA secondo le disposizioni applicabili. L'importo corrisponde al 100% del debito risultante da tale liquidazione.";
+    setEmailMessage([
+      "Gentile Cliente,",
+      "con riferimento all'adempimento relativo al versamento dell'acconto IVA per l'anno " + anno + ", comunichiamo che il relativo importo è stato determinato utilizzando il metodo " + String(row.acconto).toLowerCase() + ".",
+      metodo,
+      "Trasmettiamo in allegato il modello F24, contenente l'importo da versare entro il " + dataPagamento + "." + (scadenza.getUTCDate() !== 27 ? " La scadenza ordinaria del 27 dicembre è differita al primo giorno lavorativo successivo." : " Tale data coincide con la scadenza ordinaria prevista per il versamento."),
+      "Vi invitiamo a provvedere al pagamento entro il termine indicato e a conservare la relativa ricevuta di versamento.",
+      "Restiamo a disposizione per eventuali chiarimenti.",
+      "Cordiali saluti."
+    ].join("\n\n"));
     setEmailRow(row);
   };
   const inviaEmailAcconto = async () => {
