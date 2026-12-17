@@ -408,7 +408,7 @@ export default function ScadenzeLipePage() {
         oggetto: emailSubject.trim(), messaggio: emailMessage.trim(), allegati,
       });
       if (!result.success || result.failed || result.skipped) throw new Error(result.error || "Invio non completato per tutti i destinatari");
-      const { error } = await supabase.from("tbscadlipe").update({conferma_acconto_iva: true}).eq("id", emailRow.id);
+      const { error } = await supabase.from("tbscadlipe").update({acconto_com: true}).eq("id", emailRow.id);
       if (error) {
         setEmailRow(null);
         toast({title:"Email inviata", description:"Aggiornare manualmente Acconto Com: " + error.message, variant:"destructive"});
