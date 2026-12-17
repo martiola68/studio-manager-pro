@@ -118,6 +118,8 @@ export default function ScadenzarioProforma() {
     const { data, error } = await supabase
       .from("tbutenti")
       .select("id, nome, cognome")
+      .eq("attivo", true)
+      .in("settore", ["Fiscale", "Consulenza"])
       .order("cognome", { ascending: true });
 
     if (error) throw error;
