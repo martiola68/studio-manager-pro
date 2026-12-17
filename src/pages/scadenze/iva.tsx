@@ -85,6 +85,8 @@ export default function ScadenzeIvaPage() {
     const { data, error } = await supabase
       .from("tbutenti")
       .select("*")
+      .eq("attivo", true)
+      .in("settore", ["Fiscale", "Consulenza"])
       .order("nome", { ascending: true })
       .order("cognome", { ascending: true });
     if (error) throw error;
