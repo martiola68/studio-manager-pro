@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 
 type Utente = {
@@ -7,6 +7,9 @@ type Utente = {
   cognome?: string | null;
   email?: string | null;
   tipo_utente?: string | null;
+  amministratore_sistema_generale?: boolean | null;
+  attivo?: boolean | null;
+  studio_id?: string | null;
 };
 
 type Gruppo = {
@@ -25,8 +28,9 @@ type RigaCalendario = {
   anno: number;
   mese: number;
   giorno_settimana: number;
-  presenza: boolean;
+  presenza: boolean | null;
   festivo: boolean;
+  studio_id?: string | null;
   nota?: string | null;
   utente?: Utente;
 };
@@ -134,6 +138,11 @@ export default function SmartWorkingPresenze() {
   const [cambio, setCambio] = useState<CambioState>(resetCambio());
   const [loading, setLoading] = useState(false);
   const [loadingPage, setLoadingPage] = useState(true);
+  const modificheInCorsoRef = useRef(new Set<string>());
+  const [modificheInCorso, setModificheInCorso] = useState<Set<string>>(new Set());
+  const [erroreManuale, setErroreManuale] = useState("");
+  const amministratoreSistema = utenteLoggato?.amministratore_sistema_generale === true &&
+    utenteLoggato.attivo !== false;
 
   const loadUtenteLoggato = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -147,7 +156,7 @@ export default function SmartWorkingPresenze() {
 
     const { data, error } = await supabase
       .from("tbutenti")
-      .select("id,nome,cognome,email,tipo_utente")
+      .select("id,nome,cognome,email,tipo_utente,amministratore_sistema_generale,attivo,studio_id")
       .ilike("email", email)
       .maybeSingle();
 
@@ -226,6 +235,7 @@ export default function SmartWorkingPresenze() {
     loadCalendario();
     loadRichiestaAperta();
     setCambio(resetCambio());
+    setErroreManuale("");
   }, [loadCalendario, loadRichiestaAperta]);
 
   const gruppoCorrente = useMemo(() => {
@@ -326,6 +336,51 @@ export default function SmartWorkingPresenze() {
       utenteLoggato.id !== richiestaAperta.richiedente_id &&
       dataSostitutoProposta
   );
+
+  async function modificaPresenza(riga: RigaCalendario) {
+    if (!amministratoreSistema || riga.festivo ||
+        riga.giorno_settimana < 1 || riga.giorno_settimana > 5 ||
+        riga.gruppo_id !== gruppoSelezionato || riga.anno !== anno || riga.mese !== mese ||
+        !utenteLoggato?.studio_id || riga.studio_id !== utenteLoggato.studio_id ||
+        modificheInCorsoRef.current.has(riga.id)) return;
+
+    modificheInCorsoRef.current.add(riga.id);
+    setModificheInCorso(new Set(modificheInCorsoRef.current));
+    setErroreManuale("");
+    try {
+      const { data: { session } } = await getSupabaseClient().auth.getSession();
+      if (!session?.access_token) throw new Error("Sessione scaduta. Accedere nuovamente.");
+      const res = await fetch("/api/presenze/smart/modifica-presenza", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          id: riga.id,
+          gruppo_id: riga.gruppo_id,
+          presenza_attuale: riga.presenza === true,
+          presenza: riga.presenza !== true,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        // Il valore visibile cambia solo quando il database conferma il salvataggio.
+        throw new Error(result.error || "Modifica non salvata");
+      }
+      if (!result.riga || result.riga.id !== riga.id || typeof result.riga.presenza !== "boolean") {
+        throw new Error("Risposta non valida. Aggiornare il calendario.");
+      }
+      setCalendario(prev => prev.map(item => item.id === riga.id
+        ? { ...item, presenza: result.riga.presenza, nota: result.riga.nota }
+        : item));
+    } catch (error) {
+      setErroreManuale(error instanceof Error ? error.message : "Impossibile modificare la presenza.");
+    } finally {
+      modificheInCorsoRef.current.delete(riga.id);
+      setModificheInCorso(new Set(modificheInCorsoRef.current));
+    }
+  }
 
   async function richiediCambioTurno() {
     if (!gruppoSelezionato || !cambio.richiedente_id || !cambio.data_richiedente) {
@@ -610,6 +665,13 @@ export default function SmartWorkingPresenze() {
         )}
       </div>
 
+      {amministratoreSistema && (
+        <div className="text-sm text-gray-600">
+          <strong>Modifica manuale:</strong> clicca una casella lavorativa per inserire o rimuovere la presenza. Il cambio viene salvato automaticamente.
+          {erroreManuale && <p role="alert" className="mt-1 text-red-700">{erroreManuale}</p>}
+        </div>
+      )}
+
       <div className="border rounded-lg bg-white overflow-auto max-h-[70vh]">
         <table className="w-full text-sm border-collapse">
           <thead className="bg-gray-100 sticky top-0 z-10">
@@ -664,20 +726,40 @@ export default function SmartWorkingPresenze() {
                     {utentiCalendario.map((u) => {
                       const r = righe.find((x) => x.utente_id === u.id);
                       const presente = Boolean(r?.presenza);
+                      const richiestaInCorso = Boolean(r && presente && richiestaAperta &&
+                        richiestaAperta.richiedente_id === r.utente_id &&
+                        richiestaAperta.data_richiedente === r.data);
+                      const modificabile = Boolean(amministratoreSistema && r && !festivo &&
+                        r.gruppo_id === gruppoSelezionato && r.anno === anno && r.mese === mese &&
+                        r.studio_id === utenteLoggato?.studio_id && Boolean(utenteLoggato?.studio_id) &&
+                        r.giorno_settimana >= 1 && r.giorno_settimana <= 5 && !richiestaInCorso);
 
                       return (
                         <td
                           key={u.id}
                           className={
-                            "border p-2 text-center " +
+                            (modificabile ? "border p-0 text-center " : "border p-2 text-center ") +
                             (festivo
                               ? "bg-gray-800 text-white"
                               : presente
                               ? "bg-green-100 text-green-900 font-semibold"
                               : "bg-gray-100 text-gray-400")
                           }
+                          title={amministratoreSistema && richiestaInCorso ? "Richiesta di cambio turno aperta: gestirla prima della modifica manuale" : undefined}
                         >
-                          {presente ? "Presenza" : ""}
+                          {modificabile && r ? (
+                            <button
+                              type="button"
+                              className="block w-full min-h-[36px] p-2 text-center hover:ring-2 hover:ring-inset hover:ring-sky-400 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 disabled:opacity-60 cursor-pointer disabled:cursor-wait"
+                              disabled={modificheInCorso.has(r.id) || loading}
+                              title={presente ? "Rimuovi presenza" : "Inserisci presenza"}
+                              aria-label={`${presente ? "Rimuovi" : "Inserisci"} presenza: ${nomeUtente(u)}, ${formatDateIT(data)}`}
+                              aria-pressed={presente}
+                              onClick={() => void modificaPresenza(r)}
+                            >
+                              {presente ? "Presenza" : "\u00a0"}
+                            </button>
+                          ) : presente ? "Presenza" : ""}
                         </td>
                       );
                     })}
