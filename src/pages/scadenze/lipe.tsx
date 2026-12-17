@@ -410,7 +410,8 @@ export default function ScadenzeLipePage() {
       "con riferimento all'adempimento relativo al versamento dell'acconto IVA per l'anno " + anno + ", comunichiamo che il relativo importo è stato determinato utilizzando il metodo " + String(row.acconto).toLowerCase() + ".",
       metodo,
       "Trasmettiamo in allegato il modello F24, contenente l'importo da versare entro il " + dataPagamento + "." + (scadenza.getUTCDate() !== 27 ? " La scadenza ordinaria del 27 dicembre è differita al primo giorno lavorativo successivo." : " Tale data coincide con la scadenza ordinaria prevista per il versamento."),
-      "Vi invitiamo a provvedere al pagamento entro il termine indicato e a conservare la relativa ricevuta di versamento.",
+      "Qualora riteniate che l'IVA dovuta per l'ultimo periodo di liquidazione dell'anno possa risultare diversa da quella considerata per il calcolo dell'acconto, Vi invitiamo a contattare tempestivamente lo Studio, prima di procedere al versamento, per valutare l'eventuale rideterminazione dell'importo e la predisposizione di un nuovo modello F24.",
+      "In assenza di richieste di modifica, Vi invitiamo a provvedere al pagamento entro il termine indicato e a conservare la relativa ricevuta di versamento.",
       "Restiamo a disposizione per eventuali chiarimenti.",
       "Cordiali saluti."
     ].join("\n\n"));
