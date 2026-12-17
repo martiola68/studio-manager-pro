@@ -155,6 +155,8 @@ const [emailCc, setEmailCc] = useState("");
         const { data: utentiData, error: utentiError } = await supabase
           .from("tbutenti")
           .select("id, nome, cognome")
+      .eq("attivo", true)
+      .in("settore", ["Fiscale", "Consulenza"])
           .in("id", operatoreIds);
 
         if (utentiError) throw utentiError;
