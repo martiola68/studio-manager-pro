@@ -431,6 +431,7 @@ export function TopNavBar() {
             { label: "Payroll Codici Presenza", href: "/impostazioni/payroll-codici-presenza", icon: <Clock className="h-4 w-4" />, adminOnly: true },
             { label: "Scadenzari", href: "/impostazioni/scadenzari", icon: <Settings className="h-4 w-4" />, adminOnly: true },
             { label: "Template Email", href: "/impostazioni/template-email", icon: <Mail className="h-4 w-4" />, adminOnly: true },
+            { label: "Centro aggiornamenti", href: "/impostazioni/aggiornamenti", icon: <Mail className="h-4 w-4" />, adminOnly: true },
             { label: "Tipi Scadenze", href: "/impostazioni/tipi-scadenze", icon: <Settings className="h-4 w-4" />, adminOnly: true },
             { label: "Tipo Promemoria", href: "/impostazioni/tipo-promemoria", icon: <Settings className="h-4 w-4" />, adminOnly: true },
           ],

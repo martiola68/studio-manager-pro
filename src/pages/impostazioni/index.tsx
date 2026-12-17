@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase/client";
 import { authService } from "@/services/authService";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Users, Building2, Settings, Shield, FileText, ChevronRight, Briefcase, CalendarCog, Cloud } from "lucide-react";
+import { Users, Building2, Settings, Shield, FileText, ChevronRight, Briefcase, CalendarCog, Cloud, Bell } from "lucide-react";
 import Link from "next/link";
 
 export default function ImpostazioniPage() {
@@ -64,6 +64,13 @@ export default function ImpostazioniPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <Link href="/impostazioni/aggiornamenti">
+          <Card className="hover:shadow-lg transition-shadow cursor-pointer border-l-4 border-l-blue-600">
+            <CardHeader><div className="flex items-center gap-3"><div className="p-3 bg-blue-100 rounded-lg"><Bell className="h-6 w-6 text-blue-600" /></div><div><CardTitle>Centro aggiornamenti software</CardTitle><CardDescription>Avvisi agli operatori per settore</CardDescription></div></div></CardHeader>
+            <CardContent><p className="text-sm text-gray-600">Prepara, pubblica e controlla le comunicazioni relative agli aggiornamenti del software.</p></CardContent>
+          </Card>
+        </Link>
+
         <Link href="/impostazioni/utenti">
           <Card className="hover:shadow-lg transition-shadow cursor-pointer border-l-4 border-l-blue-600">
             <CardHeader>

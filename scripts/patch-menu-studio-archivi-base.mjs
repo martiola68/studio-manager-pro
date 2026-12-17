@@ -93,6 +93,7 @@ const prefix = `  const menuItems: MenuItem[] = [
           { label: "Tipi Scadenze", href: "/impostazioni/tipi-scadenze", icon: <Settings className="h-4 w-4" />, adminOnly: true, groupLabel: "Tabelle" },
           { label: "Tipo Promemoria", href: "/impostazioni/tipo-promemoria", icon: <Settings className="h-4 w-4" />, adminOnly: true, groupLabel: "Tabelle" },
           { label: "Template Email", href: "/impostazioni/template-email", icon: <Mail className="h-4 w-4" />, adminOnly: true, groupLabel: "Tabelle" },
+          { label: "Centro aggiornamenti", href: "/impostazioni/aggiornamenti", icon: <Mail className="h-4 w-4" />, adminOnly: true, groupLabel: "Tabelle" },
         ]},
         { label: "Amministrazione", icon: <ShieldCheck className="h-4 w-4" />, children: [
           { label: "Modifica Password", href: "/profilo/password", icon: <KeyRound className="h-4 w-4" />, groupLabel: "Amministrazione" },
