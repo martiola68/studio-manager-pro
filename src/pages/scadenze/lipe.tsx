@@ -1,3 +1,5 @@
+import ScadenzaEmailModal, { uploadScadenzaAllegati } from "@/components/scadenze/ScadenzaEmailModal";
+import { emailService } from "@/services/emailService";
 import { useEffect, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -151,6 +153,13 @@ export default function ScadenzeLipePage() {
   const router = useRouter();
   const { toast } = useToast();
   const currentYear = new Date().getFullYear();
+  const [emailRow, setEmailRow] = useState<LipeRecord | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailCc, setEmailCc] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailMessage, setEmailMessage] = useState("");
+  const [emailFiles, setEmailFiles] = useState<File[]>([]);
+  const [emailSending, setEmailSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [scadenze, setScadenze] = useState<LipeRecord[]>([]);
   const [utenti, setUtenti] = useState<Utente[]>([]);
@@ -380,6 +389,39 @@ export default function ScadenzeLipePage() {
     }
   };
 
+  const accontoDovuto = (row: LipeRecord) => ["Storico", "Previsionale", "Effettivo"].includes(row.acconto || "");
+  const apriEmailAcconto = (row: LipeRecord) => {
+    if (!accontoDovuto(row)) return;
+    setEmailTo(""); setEmailCc(""); setEmailFiles([]);
+    setEmailSubject("Acconto IVA " + annoConsultazione + " - " + row.nominativo);
+    setEmailMessage("Gentile Cliente,\n\nin allegato trasmettiamo la documentazione relativa all'acconto IVA " + annoConsultazione + ".\n\nCordiali saluti.");
+    setEmailRow(row);
+  };
+  const inviaEmailAcconto = async () => {
+    if (!emailRow || !accontoDovuto(emailRow) || emailSending) return;
+    setEmailSending(true);
+    try {
+      const allegati = await uploadScadenzaAllegati(emailFiles);
+      const result = await emailService.sendComunicazioneEmail({
+        tipo: "singola", destinatarioEmail: emailTo,
+        cc: emailCc.split(/[;,]/).map(v => v.trim()).filter(Boolean),
+        oggetto: emailSubject.trim(), messaggio: emailMessage.trim(), allegati,
+      });
+      if (!result.success || result.failed || result.skipped) throw new Error(result.error || "Invio non completato per tutti i destinatari");
+      const { error } = await supabase.from("tbscadlipe").update({conferma_acconto_iva: true}).eq("id", emailRow.id);
+      if (error) {
+        setEmailRow(null);
+        toast({title:"Email inviata", description:"Aggiornare manualmente Acconto Com: " + error.message, variant:"destructive"});
+        return;
+      }
+      setScadenze(prev => prev.map(row => row.id === emailRow.id ? {...row, conferma_acconto_iva:true} : row));
+      setEmailRow(null);
+      toast({title:"Email inviata", description:"Acconto IVA comunicato"});
+    } catch (error) {
+      toast({title:"Errore invio email", description: error instanceof Error ? error.message : String(error), variant:"destructive"});
+    } finally { setEmailSending(false); }
+  };
+
   const filteredScadenze = scadenze.filter((s) => {
     const matchSearch = (s.nominativo || "")
       .toLowerCase()
@@ -576,12 +618,13 @@ export default function ScadenzeLipePage() {
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[60px]`}><BooleanSelect monthStatus value={Boolean(scadenza.nov)} disabled={isMonthDisabled(scadenza, "nov")} onChange={(nextValue) => { if (nextValue !== Boolean(scadenza.nov)) handleToggleField(scadenza.id, "nov", scadenza.nov || false); }} /></td>
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[60px]`}><BooleanSelect monthStatus value={Boolean(scadenza.dic)} disabled={isMonthDisabled(scadenza, "dic")} onChange={(nextValue) => { if (nextValue !== Boolean(scadenza.dic)) handleToggleField(scadenza.id, "dic", scadenza.dic || false); }} /></td>
 
-                      <td className={`${baseCellClass} ${groupCellQ4} min-w-[120px]`}><select value={scadenza.acconto || ""} onChange={(e) => handleUpdateValue(scadenza.id, "acconto", e.target.value)} className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs"><option value="" disabled>Da definire</option>{scadenza.acconto && !["Storico", "Previsionale", "Effettivo", "Non dovuto"].includes(scadenza.acconto) && <option value={scadenza.acconto}>{scadenza.acconto}</option>}{["Storico", "Previsionale", "Effettivo", "Non dovuto"].map((metodo) => <option key={metodo} value={metodo}>{metodo}</option>)}</select></td>
+                      <td className={`${baseCellClass} ${groupCellQ4} min-w-[120px]`}><select value={scadenza.acconto || ""} onChange={(e) => handleUpdateValue(scadenza.id, "acconto", e.target.value)} className={`h-8 w-full rounded-md border border-slate-300 px-2 text-xs ${scadenza.acconto === "Non dovuto" ? "bg-slate-300" : accontoDovuto(scadenza) ? (scadenza.conferma_acconto_iva ? "bg-green-200" : "bg-orange-200") : "bg-white"}`}><option value="" disabled>Da definire</option>{scadenza.acconto && !["Storico", "Previsionale", "Effettivo", "Non dovuto"].includes(scadenza.acconto) && <option value={scadenza.acconto}>{scadenza.acconto}</option>}{["Storico", "Previsionale", "Effettivo", "Non dovuto"].map((metodo) => <option key={metodo} value={metodo}>{metodo}</option>)}</select></td>
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[100px]`}><BooleanSelect value={Boolean(scadenza.conferma_acconto_iva)} onChange={(nextValue) => { if (nextValue !== Boolean(scadenza.conferma_acconto_iva)) handleToggleField(scadenza.id, "conferma_acconto_iva", scadenza.conferma_acconto_iva || false); }} /></td>
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[80px]`}><BooleanSelect value={Boolean(scadenza.conferma_4_trimestre)} highlight={Boolean(scadenza.lipe4t_invio)} onChange={(nextValue) => { if (nextValue !== Boolean(scadenza.conferma_4_trimestre)) handleToggleField(scadenza.id, "conferma_4_trimestre", scadenza.conferma_4_trimestre || false); }} /></td>
                       <td className={`${baseCellClass} ${groupCellQ4} min-w-[140px] border-r-4 border-r-slate-700`}><Input type="date" value={scadenza.lipe4t_invio || ""} onChange={(e) => handleUpdateValue(scadenza.id, "lipe4t_invio", e.target.value)} className={scadenza.lipe4t_invio ? "h-8 border-green-300 bg-green-200 text-xs text-slate-900" : isInvioMancante(scadenza.lipe4t, scadenza.lipe4t_invio) ? "h-8 border-slate-300 bg-red-600 text-xs text-white" : "h-8 border-slate-300 bg-white text-xs"} /></td>
 
                       <td className={`${baseCellClass} ${groupCellQ4} text-center min-w-[100px] border-r-0`}>
+                        {accontoDovuto(scadenza) && <button type="button" className="mr-2 rounded border border-sky-400 bg-white px-2 py-1 text-xs text-sky-700" onClick={() => apriEmailAcconto(scadenza)}>Email acconto</button>}
                         <button type="button" onClick={() => handleDeleteRecord(scadenza.id, scadenza.nominativo)} className="text-red-600 hover:text-red-800 transition-colors" title={`Elimina ${scadenza.nominativo}`}><Trash2 className="h-4 w-4" /></button>
                       </td>
                     </tr>
@@ -592,6 +635,7 @@ export default function ScadenzeLipePage() {
           </div>
         </CardContent>
       </Card>
+      {emailRow && <ScadenzaEmailModal title="Invia email Acconto IVA" nominativo={emailRow.nominativo} template="Acconto IVA" to={emailTo} setTo={setEmailTo} cc={emailCc} setCc={setEmailCc} subject={emailSubject} setSubject={setEmailSubject} message={emailMessage} setMessage={setEmailMessage} files={emailFiles} setFiles={setEmailFiles} sending={emailSending} loading={false} requireAttachment onClose={() => setEmailRow(null)} onSend={() => void inviaEmailAcconto()} />}
     </div>
   );
 }
