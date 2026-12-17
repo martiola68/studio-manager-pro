@@ -374,6 +374,8 @@ export default function ScadenzarioRiepilogo() {
         const { data: utentiData, error: utentiError } = await (supabase as any)
           .from("tbutenti")
           .select("id, nome, cognome")
+          .eq("attivo", true)
+          .in("settore", ["Fiscale", "Consulenza"])
           .in("id", operatoreIds);
 
         if (utentiError) {
