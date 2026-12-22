@@ -36,7 +36,7 @@ const patches = [
   "scripts/fix-redditivita-listino-save-fallback.mjs",
   "scripts/fix-redditivita-client-detail-integrity.mjs",
   "scripts/fix-redditivita-coefficienti-minimo.mjs",
-  "scripts/patch-presenze-permessi-ex-festivi.mjs",
+  // Il riepilogo progressivo presenze è ora mantenuto direttamente nella pagina.
   "scripts/patch-presenze-report-cc.mjs",
   "scripts/patch-permessi-legenda-quarti-ora.mjs",
   "scripts/patch-clienti-riferimenti-ordine-nome.mjs",

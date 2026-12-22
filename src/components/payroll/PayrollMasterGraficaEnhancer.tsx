@@ -64,7 +64,8 @@ export function PayrollMasterGraficaEnhancer() {
         max-width: none !important;
         height: 100% !important;
         min-height: 0 !important;
-        overflow: hidden !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
       }
       .payroll-presenze-page > .contents > div.mx-auto > :not(.payroll-presenze-mese-card),
       .payroll-presenze-page > div.mx-auto > :not(.payroll-presenze-mese-card) {
@@ -74,7 +75,7 @@ export function PayrollMasterGraficaEnhancer() {
         display: flex !important;
         flex: 1 1 0% !important;
         flex-direction: column !important;
-        min-height: 0 !important;
+        min-height: min(360px, 60dvh) !important;
         overflow: hidden !important;
       }
       .payroll-presenze-page .payroll-presenze-mese-card > div:first-child {
@@ -89,9 +90,9 @@ export function PayrollMasterGraficaEnhancer() {
       }
       .payroll-presenze-page .payroll-presenze-mese-content > .payroll-presenze-grid-scroll {
         display: block !important;
-        flex: 1 1 auto !important;
+        flex: 1 1 0% !important;
         min-height: 0 !important;
-        height: 100% !important;
+        height: auto !important;
         max-height: none !important;
         overflow-x: auto !important;
         overflow-y: scroll !important;
@@ -270,3 +271,4 @@ export function PayrollMasterGraficaEnhancer() {
     `}</style>
   );
 }
+
