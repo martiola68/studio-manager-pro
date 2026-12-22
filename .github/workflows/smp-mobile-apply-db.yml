@@ -1,0 +1,17 @@
+name: Apply SMP Mobile additive DB migration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply approved mobile migration
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "host=db.ngeltlygytupgdjiagve.supabase.co port=5432 dbname=postgres user=postgres sslmode=require connect_timeout=10" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222120000_mobile_presenze_push.sql
