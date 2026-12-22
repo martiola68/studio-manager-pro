@@ -28,3 +28,5 @@ begin
  if (select count(*) from tbpresenze_dipendenti where (utente_id=a and data_presenza=e and codice_presenza='Pp') or (utente_id=b and data_presenza=d and codice_presenza='Pp') or (utente_id=b and data_presenza=e and codice_presenza='Ps') or (utente_id=a and data_presenza=d and codice_presenza='Ps'))<>4 then raise exception 'swap incomplete';end if;
  raise notice 'All SMP Mobile presence tests passed';
 end $$;
+
+-- CI: database effimero, nessuna presenza reale.
