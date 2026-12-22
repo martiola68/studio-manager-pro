@@ -427,8 +427,11 @@ public class MainActivity extends Activity {
             try{
                 JSONObject payload=SupabaseClient.apiGet(token,"/api/mobile/v2/messaggi?conversation_id="+SupabaseClient.eq(conversationId));
                 JSONArray arr=payload.optJSONArray("messaggi");if(arr==null)arr=new JSONArray();
-                JSONObject readBody=new JSONObject().put("action","read").put("conversation_id",conversationId);
-                SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",readBody);
+                // Segna fino all'ultimo messaggio effettivamente ricevuto, mai quelli successivi.
+                if(arr.length()>0&&messages.isAttachedToWindow()){
+                    JSONObject last=arr.optJSONObject(arr.length()-1);
+                    if(last!=null)SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",new JSONObject().put("action","read").put("conversation_id",conversationId).put("message_id",last.optString("id")));
+                }
                 getPreferences(MODE_PRIVATE).edit().putInt("msgUnread",Math.max(0,payload.optInt("unread_total",0))).apply();
                 final JSONArray data=arr;
                 runOnUiThread(()->{if(messages.isAttachedToWindow())renderChatMessages(messages,data);});
@@ -444,7 +447,7 @@ public class MainActivity extends Activity {
             LinearLayout bubble=card();bubble.setGravity(mine?Gravity.RIGHT:Gravity.LEFT);
             TextView sender=text(mine?"Tu":clean(m.optString("mittente_nome")),13,true);sender.setTextColor(mine?blue:navy);bubble.addView(sender);
             TextView body=text(clean(m.optString("testo")),16,false);bubble.addView(body);
-            TextView tm=text(formatMessageTime(clean(m.optString("created_at"))),11,false);tm.setTextColor(Color.GRAY);bubble.addView(tm);
+            String receipt=mine?(m.optInt("destinatari")>0&&m.optInt("letto_da")>=m.optInt("destinatari")?"  ✓✓":"  ✓"):"";TextView tm=text(formatMessageTime(clean(m.optString("created_at")))+receipt,11,false);tm.setTextColor(Color.GRAY);bubble.addView(tm);
             if(mine)bubble.setBackground(rounded(Color.rgb(230,244,252),16));
             messages.addView(bubble,cardLp());
         }catch(Exception ignore){}
