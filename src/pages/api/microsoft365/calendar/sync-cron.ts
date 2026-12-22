@@ -104,11 +104,7 @@ async function persistCacheIfChanged(params: {
     .eq("microsoft_connection_id", params.microsoftConnectionId);
 }
 
-function buildCalendarViewUrl(rangeDays: number) {
-  const start = new Date();
-  const end = new Date();
-
-  end.setDate(end.getDate() + rangeDays);
+function buildCalendarViewUrl(start: Date, end: Date) {
 
   const selectFields = [
     "id",
@@ -161,15 +157,14 @@ export default async function handler(
     });
   }
 
+  const filterUserId = typeof req.query.userId === "string" ? req.query.userId : null;
+  const filterConnectionId = typeof req.query.microsoftConnectionId === "string" ? req.query.microsoftConnectionId : null;
+  const result = await performCalendarSync(filterUserId,filterConnectionId);
+  return res.status(result.status).json(result.body);
+}
+
+export async function performCalendarSync(filterUserId: string | null = null, filterConnectionId: string | null = null) {
   try {
-    const filterUserId =
-  typeof req.query.userId === "string" ? req.query.userId : null;
-
-const filterConnectionId =
-  typeof req.query.microsoftConnectionId === "string"
-    ? req.query.microsoftConnectionId
-    : null;
-
 let tokenQuery = supabaseAdmin
   .from("tbmicrosoft365_user_tokens")
   .select(
@@ -188,16 +183,35 @@ if (filterConnectionId) {
 
 const { data: tokenUsers, error: tokenUsersErr } = await tokenQuery;
     if (tokenUsersErr) {
-      return res.status(500).json({
-        ok: false,
-        error: tokenUsersErr.message,
-      });
+      return { status: 500, body: { ok: false, error: tokenUsersErr.message } };
     }
 
-    const rows = ((tokenUsers || []) as unknown) as TokenUserRow[];
+    let rows = ((tokenUsers || []) as unknown) as TokenUserRow[];
+    // Il nuovo job globale elabora solo gli utenti SMP attivi e connessi.
+    if (!filterUserId) {
+      const activeKeys = new Set<string>();
+      const userIds = Array.from(new Set(rows.map(row => row.user_id)));
+      for (let i = 0; i < userIds.length; i += 100) {
+        const { data: active, error: activeError } = await supabaseAdmin
+          .from("tbutenti").select("id,studio_id,microsoft_connection_id")
+          .eq("attivo", true).in("id", userIds.slice(i, i + 100));
+        if (activeError) throw activeError;
+        for (const user of active || []) activeKeys.add([user.studio_id, user.id, user.microsoft_connection_id].join(":"));
+      }
+      rows = rows.filter(row => activeKeys.has([row.studio_id,row.user_id,row.microsoft_connection_id].join(":")));
+    }
 
     const scopes = ["User.Read", "Calendars.ReadWrite", "Mail.Send"];
     const RANGE_DAYS = 20;
+    // Scarica tutta la giornata, non solo gli eventi FUTURI rispetto all'ora della sync.
+    // Una giornata di margine su entrambi i lati copre anche gli scarti di fuso/DST:
+    // la riconciliazione distruttiva resta limitata all'intervallo interno.
+    const syncStart = new Date();
+    syncStart.setUTCHours(0,0,0,0);
+    const syncEnd = new Date(syncStart);
+    syncEnd.setUTCDate(syncEnd.getUTCDate()+RANGE_DAYS+1);
+    const graphStart = new Date(syncStart.getTime()-86400000);
+    const graphEnd = new Date(syncEnd.getTime()+86400000);
 
     let totalFetched = 0;
     let totalSaved = 0;
@@ -280,7 +294,7 @@ const { data: tokenUsers, error: tokenUsersErr } = await tokenQuery;
           continue;
         }
 
-        let graphUrl = buildCalendarViewUrl(RANGE_DAYS);
+        let graphUrl = buildCalendarViewUrl(graphStart,graphEnd);
 
         let fetchedThisUser = 0;
         let savedThisUser = 0;
@@ -304,12 +318,14 @@ const { data: tokenUsers, error: tokenUsersErr } = await tokenQuery;
     );
   }
 
-  const events = Array.isArray(body?.value) ? body.value : [];
+  if (!Array.isArray(body?.value)) throw new Error("Risposta calendario Microsoft incompleta");
+  const events = body.value;
   fetchedThisUser += events.length;
 
   for (const e of events) {
-    if (!e?.id) continue;
-    if (!e?.start?.dateTime || !e?.end?.dateTime) continue;
+    if (!e?.id || !e?.start?.dateTime || !e?.end?.dateTime) {
+      throw new Error("Evento Microsoft incompleto: sincronizzazione interrotta per sicurezza");
+    }
 
     const isAllDay = !!e.isAllDay;
     const startDateTime = e.start?.dateTime ?? null;
@@ -347,11 +363,8 @@ if (agendaPayloads.length > 0) {
     });
 
   if (upsertBatchError) {
-    errors.push({
-      studio_id: studioId,
-      user_id: targetUserId,
-      message: upsertBatchError.message,
-    });
+    // Non eliminare eventi locali se l'importazione non è andata a buon fine.
+    throw new Error(upsertBatchError.message);
   } else {
     savedThisUser = agendaPayloads.length;
   }
@@ -363,14 +376,7 @@ if (agendaPayloads.length > 0) {
     .filter(Boolean)
 );
 
-const syncStart = new Date();
-syncStart.setHours(0, 0, 0, 0);
-
-const syncEnd = new Date();
-syncEnd.setDate(syncEnd.getDate() + RANGE_DAYS);
-syncEnd.setHours(23, 59, 59, 999);
-
-const { data: localEvents, error: localEventsError } = await supabaseAdmin
+ const { data: localEvents, error: localEventsError } = await supabaseAdmin
   .from("tbagenda")
   .select("id, microsoft_event_id, external_id")
   .eq("studio_id", studioId)
@@ -378,7 +384,7 @@ const { data: localEvents, error: localEventsError } = await supabaseAdmin
   .eq("provider", "microsoft")
   .eq("outlook_synced", true)
   .gte("data_inizio", syncStart.toISOString())
-  .lte("data_inizio", syncEnd.toISOString());
+  .lt("data_inizio", syncEnd.toISOString());
 
 if (localEventsError) {
   errors.push({
@@ -398,6 +404,9 @@ if (localEventsError) {
     const { error: deleteError } = await supabaseAdmin
       .from("tbagenda")
       .delete()
+      .eq("studio_id", studioId)
+      .eq("utente_id", targetUserId)
+      .eq("provider", "microsoft")
       .in("id", idsToDelete);
 
     if (deleteError) {
@@ -424,7 +433,7 @@ await persistCacheIfChanged({
         perUser.push({
           studio_id: studioId,
           user_id: targetUserId,
-          ok: true,
+          ok: !errors.some(error=>error.studio_id===studioId&&error.user_id===targetUserId),
           fetched: fetchedThisUser,
           saved: savedThisUser,
         });
@@ -438,7 +447,7 @@ await persistCacheIfChanged({
       }
     }
 
-    return res.status(200).json({
+    return { status: 200, body: {
       ok: true,
       users_processed: rows.length,
       range_days: RANGE_DAYS,
@@ -447,13 +456,10 @@ await persistCacheIfChanged({
       updated: totalSaved,
       perUser,
       errors,
-    });
+    } };
   } catch (e: any) {
     console.error("[calendar/sync-cron]", e);
 
-    return res.status(500).json({
-      ok: false,
-      error: e?.message || "Errore interno sync cron calendario",
-    });
+    return { status: 500, body: { ok: false, error: e?.message || "Errore interno sync cron calendario" } };
   }
 }

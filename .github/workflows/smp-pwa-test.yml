@@ -1,7 +1,7 @@
 name: SMP PWA cross-platform checks
 on:
   push:
-    branches: [smp-pwa-studio]
+    branches: [smp-pwa-studio, smp-pwa-agenda]
     paths: ['public/smp-app/**','src/app/api/mobile/pwa/**','src/app/api/mobile/v2/presenze/**','supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql','tests/smp-pwa-*','.github/workflows/smp-pwa-test.yml']
   workflow_dispatch:
 permissions:
