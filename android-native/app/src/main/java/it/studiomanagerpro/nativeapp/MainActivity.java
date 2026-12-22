@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
                         String oldId=getPreferences(MODE_PRIVATE).getString("lastReceivedMessageId","");
                         getPreferences(MODE_PRIVATE).edit().putInt("msgUnread",unread).apply();
                         if(!latestId.isEmpty()){
-                            if(!PushService.isConfigured(this)&&!oldId.isEmpty()&&!latestId.equals(oldId)){
+                            if(!PushService.isConfigured(MainActivity.this)&&!oldId.isEmpty()&&!latestId.equals(oldId)){
                                 String sender=clean(latest.optString("mittente_nome"));
                                 String text=clean(latest.optString("testo"));
                                 showMessageNotification(sender.isEmpty()?"Nuovo messaggio":sender,text,latestId);
