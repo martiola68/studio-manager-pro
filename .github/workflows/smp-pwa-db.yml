@@ -1,0 +1,33 @@
+name: Apply SMP PWA save verification
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply only the mobile function update
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SMP_DB_POOLER_HOST: ${{ vars.SMP_DB_POOLER_HOST }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_DB_PASSWORD" ]
+          hosts=()
+          if [ -n "$SMP_DB_POOLER_HOST" ]; then hosts+=("$SMP_DB_POOLER_HOST"); fi
+          hosts+=(aws-1-eu-central-1.pooler.supabase.com aws-0-eu-central-1.pooler.supabase.com)
+          found=0
+          for host in "${hosts[@]}"; do
+            case "$host" in *.pooler.supabase.com) ;; *) continue;; esac
+            url="host=$host port=5432 dbname=postgres user=postgres.ngeltlygytupgdjiagve sslmode=require connect_timeout=7"
+            if PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c 'select 1' >/dev/null 2>&1; then found=1; break; fi
+          done
+          [ "$found" = 1 ]
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select position('Il valore non risulta registrato' in pg_get_functiondef('public.smp_mobile_presenza_salva(uuid,uuid,uuid,date,text,text)'::regprocedure)) > 0 as verifica_attiva;"

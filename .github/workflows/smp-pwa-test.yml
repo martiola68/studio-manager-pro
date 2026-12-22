@@ -1,0 +1,47 @@
+name: SMP PWA cross-platform checks
+on:
+  push:
+    branches: [smp-pwa-studio]
+    paths: ['public/smp-app/**','src/app/api/mobile/pwa/**','src/app/api/mobile/v2/presenze/**','supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql','tests/smp-pwa-*','.github/workflows/smp-pwa-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browsers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python tests/smp-pwa-browser.py
+        env:
+          SMP_BROWSER: ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smp-pwa-${{ matrix.browser }}-screens
+          path: /tmp/smp-*-${{ matrix.browser }}.png
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: local-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export PGPASSWORD=local-only
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261222120000_mobile_presenze_push.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-pwa-persistence.sql
