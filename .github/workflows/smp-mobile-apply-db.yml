@@ -2,7 +2,7 @@ name: Apply SMP Mobile additive DB migration
 on:
   push:
     branches: [main]
-    paths: ["supabase/migrations/20261222120000_mobile_presenze_push.sql"]
+    paths: ["supabase/migrations/20261222120000_mobile_presenze_push.sql", ".github/workflows/smp-mobile-apply-db.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,15 +12,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply approved mobile migration
+      - name: Apply approved mobile migration via IPv4 session pooler
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SMP_DB_POOLER_HOST: ${{ vars.SMP_DB_POOLER_HOST }}
         run: |
           set -euo pipefail
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "host=db.ngeltlygytupgdjiagve.supabase.co port=5432 dbname=postgres user=postgres sslmode=require connect_timeout=10" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222120000_mobile_presenze_push.sql
-      - name: Verify mobile tables and functions
-        env:
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: |
-          set -euo pipefail
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "host=db.ngeltlygytupgdjiagve.supabase.co port=5432 dbname=postgres user=postgres sslmode=require connect_timeout=10" -v ON_ERROR_STOP=1 -c "select to_regclass('public.tbmobile_cambi_presenza'),to_regclass('public.tbmobile_dispositivi'),to_regprocedure('public.smp_mobile_presenza_salva(uuid,uuid,uuid,date,text,text)');"
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then echo "Missing database password secret"; exit 1; fi
+          hosts=()
+          if [ -n "$SMP_DB_POOLER_HOST" ]; then hosts+=("$SMP_DB_POOLER_HOST"); fi
+          hosts+=(aws-1-eu-central-1.pooler.supabase.com aws-0-eu-central-1.pooler.supabase.com)
+          found=0
+          for host in "${hosts[@]}"; do
+            case "$host" in *.pooler.supabase.com) ;; *) echo "Invalid pooler host"; continue;; esac
+            url="host=$host port=5432 dbname=postgres user=postgres.ngeltlygytupgdjiagve sslmode=require connect_timeout=7"
+            if PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -Atc "select 1" >/dev/null; then
+              echo "Session pooler connection successful"
+              PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222120000_mobile_presenze_push.sql
+              PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select to_regclass('public.tbmobile_cambi_presenza'),to_regclass('public.tbmobile_dispositivi'),to_regprocedure('public.smp_mobile_presenza_salva(uuid,uuid,uuid,date,text,text)');"
+              found=1
+              break
+            fi
+          done
+          test "$found" = "1"
