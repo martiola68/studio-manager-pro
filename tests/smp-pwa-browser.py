@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 root=os.path.abspath('public'); os.chdir(root)
 profile={'id':'me','nome':'Mario','cognome':'Test','tipo_rapporto':'Dipendente','settore':'Fiscale','admin':True}
 people=[{'id':'me','nome':'Mario','cognome':'Test','tipo_rapporto':'Dipendente','settore':'Fiscale'},{'id':'a','nome':'Laura','cognome':'Bianchi','tipo_rapporto':'Dipendente','settore':'Fiscale'},{'id':'b','nome':'Giuseppe','cognome':'Rossi','tipo_rapporto':'Collaboratore','settore':'Lavoro'},{'id':'c','nome':'Anna','cognome':'Verdi','tipo_rapporto':'Praticante','settore':'Consulenza'},{'id':'d','nome':'Marco','cognome':'Neri','tipo_rapporto':'Professionista','settore':'Consulenza'}]
-codes={'a':'Pp','b':'Ps'}; reject=False; saved=[]
+codes={'a':'Pp','b':'Ps'}; reject=False; phantom=False; saved=[]; conversations=[]; messages=[]
 class H(SimpleHTTPRequestHandler):
  def log_message(self,*a):pass
  def answer(self,obj,status=200): self.send_response(status);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(obj).encode())
@@ -14,7 +14,7 @@ class H(SimpleHTTPRequestHandler):
   if p.path!='/api/mobile/pwa':return super().do_GET()
   if s=='session':return self.answer({'success':True,'profile':profile})
   if s=='presenze':return self.answer({'success':True,'current':profile,'date':q.get('date',['2026-12-23'])[0],'non_working':False,'people':[dict(x,code=codes.get(x['id'],''),confirmed=x['id'] in codes,expected=codes.get(x['id'],''),editable=True,locked=False) for x in people],'swaps':[]})
-  if s=='messaggi':return self.answer({'success':True,'unread_total':0,'conversazioni':[],'utenti':people[1:]})
+  if s=='messaggi':return self.answer({'success':True,'unread_total':0,'conversazioni':conversations,'utenti':people[1:],'messaggi':messages})
   return self.answer({'success':True,'data':[],'people':people})
  def do_POST(self):
   p=urlparse(self.path);q=parse_qs(p.query);s=q.get('section',[''])[0];b=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -22,7 +22,15 @@ class H(SimpleHTTPRequestHandler):
    saved.append(b)
    if reject:return self.answer({'success':False,'error':'Presenza cambiata: aggiorna la schermata'},409)
    if codes.get(b['target'],'')!=b['expected']:return self.answer({'success':False,'error':'Conflict'},409)
-   codes[b['target']]=b['code'];return self.answer({'success':True,'code':b['code'],'verified':True})
+   if not phantom:codes[b['target']]=b['code']
+   return self.answer({'success':True,'code':b['code'],'verified':True})
+  if s=='messaggi' and b['action']=='direct':
+   if not conversations:conversations.append({'id':'chat123','nome':'Laura Bianchi','tipo':'diretta','non_letti':0})
+   return self.answer({'success':True,'conversation_id':'chat123'})
+  if s=='messaggi' and b['action']=='send':
+   from datetime import datetime,timezone
+   m={'id':'message1','mittente_id':'me','testo':b['testo'],'created_at':datetime.now(timezone.utc).isoformat(),'destinatari':1,'letto_da':0};messages.append(m);conversations[0]['ultimo_messaggio']=m
+   return self.answer({'success':True,'data':m})
   return self.answer({'success':True})
 server=ThreadingHTTPServer(('127.0.0.1',8765),H);threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
@@ -30,7 +38,8 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Conferma presenza',exact=True).click();page.get_by_role('dialog').get_by_role('button',name='Smart working Lavoro da remoto').click();page.screenshot(path='/tmp/smp-select-'+os.getenv('SMP_BROWSER','chromium')+'.png');page.get_by_role('button',name='Salva presenza').click();page.get_by_text('Presenza salvata e verificata.').wait_for();assert codes['me']=='Ps' and saved[-1]['expected']==''
  page.reload();page.get_by_role('heading',name='Smart working').wait_for();assert page.locator('.hero .hero-status').get_by_text('Confermata',exact=True).is_visible();page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('button',name='In ufficio Presenza fisica in studio').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_text('Presenza salvata e verificata.').wait_for();assert codes['me']=='Pp' and saved[-1]['expected']=='Ps'
  reject=True;page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('button',name='Smart working Lavoro da remoto').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_role('alert').get_by_text('Presenza cambiata: aggiorna la schermata').wait_for();assert codes['me']=='Pp';assert page.get_by_role('dialog').is_visible();page.get_by_role('button',name='Annulla',exact=True).click();reject=False
- page.get_by_role('button',name='Fiscale 2 persone').click();assert page.locator('#people-list .person-row').count()==2;page.get_by_role('button',name='Tutti',exact=True).click();page.locator('#role-filter').select_option('Collaboratore');assert page.locator('#people-list .person-row').count()==1;page.get_by_role('navigation',name='Menu mobile').get_by_role('button',name='Messaggi').click();page.get_by_text('Non ci sono conversazioni.').wait_for();page.screenshot(path='/tmp/smp-chat-'+os.getenv('SMP_BROWSER','chromium')+'.png')
+ phantom=True;page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('dialog').get_by_role('button',name='Smart working Lavoro da remoto').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_role('alert').get_by_text('Il valore non risulta registrato.').wait_for();assert codes['me']=='Pp';page.get_by_role('button',name='Annulla',exact=True).click();phantom=False
+ page.get_by_role('button',name='Fiscale 2 persone').click();assert page.locator('#people-list .person-row').count()==2;page.get_by_role('button',name='Tutti',exact=True).click();page.locator('#role-filter').select_option('Collaboratore');assert page.locator('#people-list .person-row').count()==1;page.get_by_role('navigation',name='Menu mobile').get_by_role('button',name='Messaggi').click();page.get_by_text('Non ci sono conversazioni.').wait_for();page.get_by_role('button',name='Nuovo',exact=True).click();page.get_by_role('dialog').get_by_role('button',name='Laura Bianchi Fiscale').click();page.get_by_role('textbox',name='Scrivi un messaggio').fill('Messaggio di prova');page.get_by_role('button',name='Invia messaggio').click();page.locator('.message.mine').get_by_text('Messaggio di prova').wait_for();assert messages[0]['testo']=='Messaggio di prova';page.screenshot(path='/tmp/smp-chat-'+os.getenv('SMP_BROWSER','chromium')+'.png')
  assert not errors,errors;print('PASS: scelta, salvataggio, ricaricamento, conflitto, filtri, messaggi, nessun errore JS')
  ctx.close();ctx=browser.new_context(viewport={'width':1440,'height':900});page=ctx.new_page();page.goto('http://127.0.0.1:8765/smp-app/index.html');page.get_by_role('heading',name='Persone dello studio').wait_for();page.screenshot(path='/tmp/smp-desktop-'+os.getenv('SMP_BROWSER','chromium')+'.png',full_page=True);browser.close()
 server.shutdown()
