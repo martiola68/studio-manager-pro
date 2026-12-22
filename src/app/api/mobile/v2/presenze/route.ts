@@ -41,7 +41,7 @@ export async function POST(request:Request){
    if(data!==b.code)throw problem("Registrazione non confermata",409);
    const {data:verified,error:readError}=await db.from("tbpresenze_dipendenti").select("codice_presenza").eq("studio_id",p.studio_id).eq("utente_id",b.target).eq("data_presenza",b.date).maybeSingle();
    if(readError)throw readError;
-   if(verified?.codice_presenza!==b.code)throw problem("Il dato non risulta salvato. Aggiorna e riprova.",409);
+   if(!verified||verified.codice_presenza!==b.code)throw problem("Il dato non risulta salvato. Aggiorna e riprova.",409);
    return Response.json({success:true,code:verified.codice_presenza,verified:true});
   }
   if(!["richiedi","accetta","rifiuta","annulla"].includes(b.action))throw problem("Azione non valida");
