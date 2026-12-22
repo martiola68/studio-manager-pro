@@ -18,7 +18,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "android-native-v1": false
+      "android-native-v1": false,
+      "smp-mobile-v2": false
     }
   }
 }

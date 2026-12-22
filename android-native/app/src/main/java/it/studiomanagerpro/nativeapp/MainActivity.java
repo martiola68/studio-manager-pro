@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b); getWindow().setStatusBarColor(navy);
-        token=getPreferences(MODE_PRIVATE).getString("token",null);
+        SupabaseClient.initialize(this); token=SupabaseClient.accessToken(); if(token.isEmpty())token=null;
         userId=getPreferences(MODE_PRIVATE).getString("userId",null);
         studioId=getPreferences(MODE_PRIVATE).getString("studioId",null);
         userName=getPreferences(MODE_PRIVATE).getString("userName","");
@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
         canManageLeave=getPreferences(MODE_PRIVATE).getBoolean("canManageLeave",false);
         createMessageNotificationChannel();
         requestNotificationPermissionIfNeeded();
-        if(token==null) showLogin(); else { agendaSelectedUsers.add(userId); startMessagePolling(); showHome(); }
+        if(token==null||userId==null) showLogin(); else { agendaSelectedUsers.add(userId); startMessagePolling(); registerPush(); showHome(); }
     }
 
     private TextView text(String v,int sp,boolean bold){ TextView t=new TextView(this); t.setText(v); t.setTextSize(sp); t.setTextColor(ink); if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); t.setPadding(dp(4),dp(4),dp(4),dp(4)); return t; }
@@ -87,11 +87,14 @@ public class MainActivity extends Activity {
                     .setMessage("Vuoi uscire da Studio Manager Pro?")
                     .setNegativeButton("Annulla",null)
                     .setPositiveButton("Esci",(d,w)->{
+                        final String oldToken=token, deviceToken=PushService.getDeviceToken(this);
+                        PushService.stop(this);
+                        token=null;messagePollingStarted=false;messageHandler.removeCallbacksAndMessages(null);
                         getPreferences(MODE_PRIVATE).edit().clear().apply();
-                        token=null;
-                        messagePollingStarted=false;
-                        messageHandler.removeCallbacksAndMessages(null);
-                        showLogin();
+                        io.execute(()->{
+                            try{if(oldToken!=null&&!deviceToken.isEmpty())SupabaseClient.apiPost(oldToken,"/api/mobile/v2/dispositivi",new JSONObject().put("action","remove").put("token",deviceToken));}catch(Exception ignored){}
+                            finally{SupabaseClient.clearSession();runOnUiThread(this::showLogin);}
+                        });
                     })
                     .show();
             });
@@ -121,19 +124,157 @@ public class MainActivity extends Activity {
         EditText pass=input("Password"); pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD); pass.setTransformationMethod(new BulletTransformation()); content.addView(pass);
         Button go=button("Accedi",true); content.addView(go); TextView status=text("",14,false); content.addView(status);
         go.setOnClickListener(v->{ String e=email.getText().toString().trim(), p=pass.getText().toString(); if(e.isEmpty()||p.isEmpty()){status.setText("Inserisci email e password.");return;} go.setEnabled(false); status.setText("Accesso in corso…");
-            io.execute(()->{ try{ JSONObject auth=SupabaseClient.login(e,p); String tok=auth.getString("access_token"); JSONArray rows=SupabaseClient.select(tok,"tbutenti","select=id,nome,cognome,studio_id,tipo_utente,attivo,responsabile_paghe,responsabile_ferie_permessi&email=eq."+SupabaseClient.eq(e)+"&limit=1"); if(rows.length()==0)throw new Exception("Profilo utente SMP non trovato"); JSONObject u=rows.getJSONObject(0); token=tok; userId=u.optString("id"); studioId=u.optString("studio_id"); userName=(u.optString("nome")+" "+u.optString("cognome")).trim(); userEmail=e; canManageLeave=u.optBoolean("responsabile_paghe")||u.optBoolean("responsabile_ferie_permessi"); getPreferences(MODE_PRIVATE).edit().putString("token",token).putString("userId",userId).putString("studioId",studioId).putString("userName",userName).putString("userEmail",userEmail).putBoolean("canManageLeave",canManageLeave).apply(); agendaSelectedUsers.clear(); agendaSelectedUsers.add(userId); runOnUiThread(()->{startMessagePolling();showHome();}); }catch(Exception ex){ runOnUiThread(()->{go.setEnabled(true);status.setText("Accesso non riuscito: "+friendly(ex));}); }});
+            io.execute(()->{ try{ JSONObject auth=SupabaseClient.login(e,p); SupabaseClient.keepSession(auth); String tok=auth.getString("access_token"); JSONArray rows=SupabaseClient.select(tok,"tbutenti","select=id,nome,cognome,studio_id,tipo_utente,attivo,responsabile_paghe,responsabile_ferie_permessi&attivo=eq.true&email=eq."+SupabaseClient.eq(e)+"&limit=1"); if(rows.length()==0)throw new Exception("Profilo utente SMP non trovato"); JSONObject u=rows.getJSONObject(0); token=tok; userId=u.optString("id"); studioId=u.optString("studio_id"); userName=(u.optString("nome")+" "+u.optString("cognome")).trim(); userEmail=e; canManageLeave=u.optBoolean("responsabile_paghe")||u.optBoolean("responsabile_ferie_permessi"); getPreferences(MODE_PRIVATE).edit().putString("userId",userId).putString("studioId",studioId).putString("userName",userName).putString("userEmail",userEmail).putBoolean("canManageLeave",canManageLeave).apply(); agendaSelectedUsers.clear(); agendaSelectedUsers.add(userId); runOnUiThread(()->{startMessagePolling();registerPush();showHome();}); }catch(Exception ex){ SupabaseClient.clearSession();runOnUiThread(()->{go.setEnabled(true);status.setText("Accesso non riuscito: "+friendly(ex));}); }});
         });
     }
 
     private void showHome(){
-        baseScreen("Studio Manager Pro",false); content.addView(text("Ciao "+userName,26,true)); TextView sub=text("Cosa vuoi fare?",16,false);sub.setTextColor(Color.GRAY);content.addView(sub);
+        baseScreen("Studio Manager Pro",false);
+        content.addView(text("Ciao "+userName,26,true));
+        TextView today=text(LocalDate.now(ZoneId.of("Europe/Rome")).format(DateTimeFormatter.ofPattern("EEEE d MMMM",Locale.ITALIAN)),15,false);today.setTextColor(Color.GRAY);content.addView(today);
         int unreadMessages=getPreferences(MODE_PRIVATE).getInt("msgUnread",0);
-        String msgDesc=unreadMessages>0?(unreadMessages+" messaggi non letti"):"Chat interna dello studio";
-        String[][] items={{"Agenda","Appuntamenti e attività"},{"Messaggi",msgDesc},{"Rubrica","Contatti dello studio"},{"Presenze","Presenze, ferie e permessi"},{"Clienti","Anagrafiche clienti"},{"Soci e organi sociali","Soci, amministratori e organi di controllo"},{"Gruppi societari","Partecipazioni e struttura dei gruppi"},{"Promemoria","Attività e scadenze da ricordare"}};
-        for(String[] it:items){ LinearLayout c=card(); c.addView(text(it[0],20,true)); TextView d=text(it[1],14,false);d.setTextColor(Color.GRAY);c.addView(d);content.addView(c,cardLp()); c.setOnClickListener(v->{ switch(it[0]){case "Agenda":showAgenda();break;case "Messaggi":showMessaggi();break;case "Rubrica":showRubrica();break;case "Presenze":showPresenze();break;case "Clienti":showClienti();break;case "Soci e organi sociali":showSociOrgani();break;case "Gruppi societari":showGruppiSocietari();break;case "Promemoria":showPromemoria();break;}}); }
+        Button priority=button("Compila la presenza per domani  ›",true);content.addView(priority);priority.setOnClickListener(v->showPresenze());
+        String[][] items={{"Presenze","Tutto il personale"},{"Messaggi",unreadMessages>0?unreadMessages+" non letti":"Chat dello studio"},{"Agenda","Appuntamenti"},{"Promemoria","Attività e scadenze"},{"Rubrica","Contatti"},{"Clienti","Anagrafiche"},{"Soci e organi sociali","Cariche e partecipazioni"},{"Gruppi societari","Struttura societaria"}};
+        for(int i=0;i<items.length;i+=2){
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.TOP);
+            for(int j=i;j<Math.min(i+2,items.length);j++){
+                String[] it=items[j];LinearLayout c=card();c.setMinimumHeight(dp(112));
+                c.addView(text(it[0],19,true));TextView d=text(it[1],14,false);d.setTextColor(Color.GRAY);c.addView(d);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(5),dp(4),dp(5));row.addView(c,lp);
+                c.setOnClickListener(v->{switch(it[0]){case "Presenze":showPresenze();break;case "Messaggi":showMessaggi();break;case "Agenda":showAgenda();break;case "Promemoria":showPromemoria();break;case "Rubrica":showRubrica();break;case "Clienti":showClienti();break;case "Soci e organi sociali":showSociOrgani();break;case "Gruppi societari":showGruppiSocietari();break;}});
+            }
+            content.addView(row);
+        }
+        content.addView(text("Settori",21,true));
+        for(String sector:new String[]{"Fiscale","Lavoro","Consulenza"}){
+            Button b=button(sector,true);content.addView(b);b.setOnClickListener(v->showStudioPresenze(nextWorkingDay(),sector));
+        }
+    }
+
+    private LocalDate nextWorkingDay(){
+        LocalDate d=LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1);
+        while(d.getDayOfWeek()==DayOfWeek.SATURDAY||d.getDayOfWeek()==DayOfWeek.SUNDAY)d=d.plusDays(1);
+        return d;
+    }
+    private String labelPerson(JSONObject row){return (clean(row.optString("cognome"))+" "+clean(row.optString("nome"))).trim();}
+    private String studioPresenceLabel(String code,boolean confirmed){
+        String label;
+        switch(code){case "Pp":label="In ufficio";break;case "Ps":label="Smart working";break;case "N":label="Non lavorativo / assente";break;case "":return "Da comunicare";default:label="Assente / altro";}
+        return label+(confirmed?"":" · previsto");
+    }
+    private int studioPresenceColor(String code){switch(code){case "Pp":return 0xff16704b;case "Ps":return 0xff6742ad;case "":return 0xffad6a13;default:return 0xff64748b;}}
+    private void showStudioPresenze(LocalDate date,String sector){
+        baseScreen("Presenze studio",true);
+        LinearLayout page=content;
+        LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);
+        Button previous=button("‹",false),next=button("›",false),calendar=button(date.format(DateTimeFormatter.ofPattern("EEE dd/MM/yyyy",Locale.ITALIAN)),false);
+        nav.addView(previous,new LinearLayout.LayoutParams(dp(54),dp(52)));nav.addView(calendar,new LinearLayout.LayoutParams(0,dp(52),1));nav.addView(next,new LinearLayout.LayoutParams(dp(54),dp(52)));page.addView(nav);
+        previous.setOnClickListener(v->showStudioPresenze(date.minusDays(1),sector));next.setOnClickListener(v->showStudioPresenze(date.plusDays(1),sector));
+        calendar.setOnClickListener(v->new DatePickerDialog(this,(d,y,m,day)->showStudioPresenze(LocalDate.of(y,m+1,day),sector),date.getYear(),date.getMonthValue()-1,date.getDayOfMonth()).show());
+        Button tomorrow=button("Prossimo giorno lavorativo",true);page.addView(tomorrow);tomorrow.setOnClickListener(v->showStudioPresenze(nextWorkingDay(),sector));
+        Button personal=button("Presenze Payroll / ferie e permessi",false);page.addView(personal);
+        personal.setOnClickListener(v->{Calendar n=Calendar.getInstance();showPresenzeMonth(n.get(Calendar.YEAR),n.get(Calendar.MONTH));});
+        LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);page.addView(list);list.addView(text("Caricamento…",16,false));
+        io.execute(()->{try{
+            JSONObject response=SupabaseClient.apiGet(token,"/api/mobile/v2/presenze?date="+date);
+            JSONArray rows=response.getJSONArray("people"), swaps=response.getJSONArray("swaps");JSONObject current=response.getJSONObject("current");
+            runOnUiThread(()->{
+                if(content!=page)return;
+                list.removeAllViews();
+                personal.setVisibility("Dipendente".equals(current.optString("tipo_rapporto"))||current.optBoolean("admin")?View.VISIBLE:View.GONE);
+                LinearLayout filter=new LinearLayout(this);filter.setOrientation(LinearLayout.HORIZONTAL);
+                for(String label:new String[]{"Tutti","Fiscale","Lavoro","Consulenza"}){
+                    Button f=button(label,label.equals(sector));f.setTextSize(12);f.setPadding(dp(2),0,dp(2),0);
+                    filter.addView(f,new LinearLayout.LayoutParams(0,dp(46),1));f.setOnClickListener(v->showStudioPresenze(date,label.equals("Tutti")?"":label));
+                }
+                list.addView(filter);
+                int physical=0,remote=0,missing=0;
+                for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);if(p==null||(!sector.isEmpty()&&!sector.equals(p.optString("settore"))))continue;String code=p.optString("code");if(!p.optBoolean("confirmed")&&!response.optBoolean("non_working"))missing++;if("Pp".equals(code))physical++;if("Ps".equals(code))remote++;}
+                LinearLayout stats=card();stats.addView(text("Ufficio "+physical+"    Smart "+remote+"    Da confermare "+missing,17,true));list.addView(stats,cardLp());
+                if(response.optBoolean("non_working"))list.addView(text("Giorno non lavorativo",16,true));
+                if("Dipendente".equals(current.optString("tipo_rapporto"))){
+                    Button change=button("Richiedi cambio presenze",true);list.addView(change);change.setOnClickListener(v->showCambioDialog(date,sector,current,rows));
+                }
+                for(int i=0;i<swaps.length();i++){
+                    JSONObject swap=swaps.optJSONObject(i);if(swap==null||!"aperta".equals(swap.optString("stato")))continue;
+                    boolean incoming=userId.equals(swap.optString("sostituto_id"));LinearLayout c=card();
+                    String other=incoming?swap.optString("richiedente_id"):swap.optString("sostituto_id");
+                    String otherName="Collega";for(int j=0;j<rows.length();j++){JSONObject person=rows.optJSONObject(j);if(person!=null&&other.equals(person.optString("id"))){otherName=labelPerson(person);break;}}
+                    c.addView(text((incoming?"Cambio richiesto da ":"Cambio richiesto a ")+otherName,17,true));
+                    c.addView(text(swap.optString("data_richiedente")+" ↔ "+swap.optString("data_sostituto"),15,false));
+                    for(String action:incoming?new String[]{"accetta","rifiuta"}:new String[]{"annulla"}){
+                        Button act=button(action.substring(0,1).toUpperCase(Locale.ITALIAN)+action.substring(1),"accetta".equals(action));c.addView(act);
+                        act.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Confermi "+action+"?").setNegativeButton("No",null).setPositiveButton("Conferma",(d,w)->sendSwap(action,swap.optString("id"),null,null,null,date,sector,act)).show());
+                    }
+                    list.addView(c,cardLp());
+                }
+                LocalDate now=LocalDate.now(ZoneId.of("Europe/Rome"));boolean dateEditable=!date.isBefore(now)&&!date.isAfter(now.plusDays(7));
+                for(int i=0;i<rows.length();i++){
+                    JSONObject person=rows.optJSONObject(i);if(person==null||(!sector.isEmpty()&&!sector.equals(person.optString("settore"))))continue;
+                    LinearLayout c=card();c.addView(text(labelPerson(person),19,true));
+                    c.addView(text(clean(person.optString("tipo_rapporto"))+" · "+clean(person.optString("settore")),14,false));
+                    String code=person.optString("code");TextView status=text(studioPresenceLabel(code,person.optBoolean("confirmed")),17,true);status.setTextColor(studioPresenceColor(code));c.addView(status);
+                    if(dateEditable&&person.optBoolean("editable")){
+                        Button declare=button(person.optBoolean("confirmed")?"Modifica":"Conferma presenza",true);c.addView(declare);declare.setOnClickListener(v->declareStudioPresence(person,date,sector));
+                    }
+                    list.addView(c,cardLp());
+                }
+            });
+        }catch(Exception ex){runOnUiThread(()->{if(content==page){list.removeAllViews();list.addView(text("Presenze non disponibili: "+friendly(ex),15,false));Button retry=button("Riprova",true);list.addView(retry);retry.setOnClickListener(v->showStudioPresenze(date,sector));}});}});
+    }
+    private void declareStudioPresence(JSONObject person,LocalDate date,String sector){
+        boolean employee="Dipendente".equals(person.optString("tipo_rapporto"));
+        String[] labels=employee?new String[]{"In ufficio","Smart working"}:new String[]{"In ufficio","Smart working","Assente / non lavorativo"};
+        String[] codes={"Pp","Ps","N"};
+        new AlertDialog.Builder(this).setTitle("Presenza di "+labelPerson(person)+" · "+date.format(DateTimeFormatter.ofPattern("dd/MM"))).setItems(labels,(d,w)->{
+            io.execute(()->{try{
+                JSONObject b=new JSONObject().put("action","declare").put("target",person.optString("id")).put("date",date.toString()).put("code",codes[w]).put("expected",person.optString("expected"));
+                JSONObject r=SupabaseClient.apiPost(token,"/api/mobile/v2/presenze",b);
+                if(!r.optBoolean("success")||!codes[w].equals(r.optString("code")))throw new Exception("Salvataggio non confermato");
+                runOnUiThread(()->{Toast.makeText(this,"Presenza registrata",Toast.LENGTH_SHORT).show();showStudioPresenze(date,sector);});
+            }catch(Exception ex){runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Presenza non salvata").setMessage(friendly(ex)).setPositiveButton("Aggiorna",(x,k)->showStudioPresenze(date,sector)).show());}});
+        }).setNegativeButton("Annulla",null).show();
+    }
+    private void showCambioDialog(LocalDate date,String sector,JSONObject current,JSONArray rows){
+        ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
+        for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);if(p!=null&&"Dipendente".equals(p.optString("tipo_rapporto"))&&!p.optString("id").equals(userId)&&!current.optString("settore").isEmpty()&&current.optString("settore").equals(p.optString("settore"))){labels.add(labelPerson(p));ids.add(p.optString("id"));}}
+        if(ids.isEmpty()){Toast.makeText(this,"Nessun collega dello stesso settore",Toast.LENGTH_LONG).show();return;}
+        new AlertDialog.Builder(this).setTitle("Scegli il collega").setItems(labels.toArray(new String[0]),(d,w)->{
+            LocalDate start=date.isAfter(LocalDate.now(ZoneId.of("Europe/Rome")))?date:nextWorkingDay();
+            new DatePickerDialog(this,(picker,y,m,day)->{
+                LocalDate first=LocalDate.of(y,m+1,day);
+                new DatePickerDialog(this,(picker2,y2,m2,day2)->{
+                    LocalDate second=LocalDate.of(y2,m2+1,day2);
+                    new AlertDialog.Builder(this).setTitle("Richiedi cambio a "+labels.get(w)).setMessage("Cedi il turno in ufficio del "+first+" e ricevi quello del "+second+". Servono quattro presenze confermate, complementari e nella stessa settimana.").setNegativeButton("Annulla",null).setPositiveButton("Invia",(q,k)->sendSwap("richiedi",null,ids.get(w),first,second,date,sector,null)).show();
+                },first.getYear(),first.getMonthValue()-1,first.getDayOfMonth()).show();
+            },start.getYear(),start.getMonthValue()-1,start.getDayOfMonth()).show();
+        }).setNegativeButton("Annulla",null).show();
+    }
+    private void sendSwap(String action,String id,String other,LocalDate first,LocalDate second,LocalDate date,String sector,Button button){
+        if(button!=null)button.setEnabled(false);
+        io.execute(()->{try{
+            JSONObject b=new JSONObject().put("action",action);
+            if(id!=null)b.put("id",id);if(other!=null)b.put("colleague",other).put("date",first.toString()).put("other_date",second.toString());
+            JSONObject r=SupabaseClient.apiPost(token,"/api/mobile/v2/presenze",b);
+            if(!r.optBoolean("success"))throw new Exception("Cambio non confermato");
+            runOnUiThread(()->{Toast.makeText(this,"Richiesta aggiornata",Toast.LENGTH_SHORT).show();showStudioPresenze(date,sector);});
+        }catch(Exception ex){runOnUiThread(()->{if(button!=null)button.setEnabled(true);new AlertDialog.Builder(this).setTitle("Cambio non eseguito").setMessage(friendly(ex)).setPositiveButton("OK",null).show();});}});
     }
 
     // MESSAGGI
+    private void registerPush(){
+        if(token==null||userId==null)return;
+        PushService.start(this,userId);
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);openNotification(intent);}
+    @Override protected void onResume(){super.onResume();if(token!=null){registerPush();openNotification(getIntent());}}
+    private void openNotification(Intent intent){
+        if(intent==null||token==null)return;
+        String kind=intent.getStringExtra("smp_kind"),target=intent.getStringExtra("smp_target");
+        if(kind==null)return;intent.removeExtra("smp_kind");intent.removeExtra("smp_target");
+        if("swap".equals(kind))showPresenze();else if("message".equals(kind)&&target!=null&&!target.isEmpty())showChat(target,"Conversazione");else showMessaggi();
+    }
+
     private void createMessageNotificationChannel(){
         if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O){
             NotificationChannel ch=new NotificationChannel(MESSAGE_CHANNEL_ID,"Messaggi SMP",NotificationManager.IMPORTANCE_HIGH);
@@ -156,14 +297,14 @@ public class MainActivity extends Activity {
                 if(token==null||token.isEmpty()){messagePollingStarted=false;return;}
                 io.execute(()->{
                     try{
-                        JSONObject r=SupabaseClient.apiGet(token,"/api/mobile/messaggi?summary=1");
+                        JSONObject r=SupabaseClient.apiGet(token,"/api/mobile/v2/messaggi?summary=1");
                         int unread=r.optInt("unread_total",0);
                         JSONObject latest=r.optJSONObject("latest_received");
                         String latestId=latest==null?"":clean(latest.optString("id"));
                         String oldId=getPreferences(MODE_PRIVATE).getString("lastReceivedMessageId","");
                         getPreferences(MODE_PRIVATE).edit().putInt("msgUnread",unread).apply();
                         if(!latestId.isEmpty()){
-                            if(!oldId.isEmpty()&&!latestId.equals(oldId)){
+                            if(!PushService.isConfigured(this)&&!oldId.isEmpty()&&!latestId.equals(oldId)){
                                 String sender=clean(latest.optString("mittente_nome"));
                                 String text=clean(latest.optString("testo"));
                                 showMessageNotification(sender.isEmpty()?"Nuovo messaggio":sender,text,latestId);
@@ -184,9 +325,9 @@ public class MainActivity extends Activity {
         PendingIntent pi=PendingIntent.getActivity(this,0,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,MESSAGE_CHANNEL_ID):new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle(sender)
-            .setContentText(message.isEmpty()?"Hai ricevuto un nuovo messaggio.":message)
-            .setStyle(new Notification.BigTextStyle().bigText(message))
+            .setContentTitle("Nuovo messaggio SMP")
+            .setContentText("Apri l’app per leggere la comunicazione.")
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pi);
         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(Math.abs(messageId.hashCode()),b.build());
@@ -194,12 +335,12 @@ public class MainActivity extends Activity {
 
     private void showMessaggi(){
         baseScreen("Messaggi",true);
-        Button nuovo=button("+ Nuovo messaggio",true);content.addView(nuovo);
+        Button nuovo=button("+ Nuovo messaggio",true);content.addView(nuovo);Button gruppo=button("Gruppi studio / settore",false);content.addView(gruppo);gruppo.setOnClickListener(v->showGroupChooser());
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);content.addView(list);
         list.addView(text("Caricamento conversazioni…",16,false));
         io.execute(()->{
             try{
-                JSONObject payload=SupabaseClient.apiGet(token,"/api/mobile/messaggi");
+                JSONObject payload=SupabaseClient.apiGet(token,"/api/mobile/v2/messaggi");
                 JSONArray conv=payload.optJSONArray("conversazioni");if(conv==null)conv=new JSONArray();
                 JSONArray users=payload.optJSONArray("utenti");if(users==null)users=new JSONArray();
                 int unread=payload.optInt("unread_total",0);
@@ -211,6 +352,14 @@ public class MainActivity extends Activity {
                 });
             }catch(Exception ex){runOnUiThread(()->showError("Messaggi",ex));}
         });
+    }
+
+    private void showGroupChooser(){
+        String[] options={"Studio","Fiscale","Lavoro","Consulenza"};
+        new AlertDialog.Builder(this).setTitle("Apri gruppo").setItems(options,(d,i)->io.execute(()->{
+            try{JSONObject body=new JSONObject().put("action","group").put("scope",i==0?"studio":"settore").put("sector",options[i]);JSONObject r=SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",body);runOnUiThread(()->showChat(r.optString("conversation_id"),r.optString("nome")));}
+            catch(Exception e){runOnUiThread(()->Toast.makeText(this,friendly(e),Toast.LENGTH_LONG).show());}
+        })).setNegativeButton("Annulla",null).show();
     }
 
     private void renderConversations(LinearLayout list,JSONArray conv){
@@ -241,7 +390,7 @@ public class MainActivity extends Activity {
             io.execute(()->{
                 try{
                     JSONObject body=new JSONObject().put("action","direct").put("recipient_id",recipient);
-                    JSONObject r=SupabaseClient.apiPost(token,"/api/mobile/messaggi",body);
+                    JSONObject r=SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",body);
                     String cid=r.optString("conversation_id");
                     runOnUiThread(()->showChat(cid,name));
                 }catch(Exception ex){runOnUiThread(()->Toast.makeText(this,"Errore: "+friendly(ex),Toast.LENGTH_LONG).show());}
@@ -263,24 +412,26 @@ public class MainActivity extends Activity {
             io.execute(()->{
                 try{
                     JSONObject body=new JSONObject().put("action","send").put("conversation_id",conversationId).put("testo",txt);
-                    SupabaseClient.apiPost(token,"/api/mobile/messaggi",body);
+                    SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",body);
                     runOnUiThread(()->{compose.setText("");send.setEnabled(true);reload.run();});
                 }catch(Exception ex){runOnUiThread(()->{send.setEnabled(true);Toast.makeText(this,"Errore: "+friendly(ex),Toast.LENGTH_LONG).show();});}
             });
         });
         reload.run();
+        final LinearLayout chatPage=content;
+        messageHandler.postDelayed(new Runnable(){public void run(){if(!isFinishing()&&content==chatPage&&token!=null){if(hasWindowFocus())reload.run();messageHandler.postDelayed(this,4000);}}},4000);
     }
 
     private void loadChatMessages(String conversationId,LinearLayout messages){
         io.execute(()->{
             try{
-                JSONObject payload=SupabaseClient.apiGet(token,"/api/mobile/messaggi?conversation_id="+SupabaseClient.eq(conversationId));
+                JSONObject payload=SupabaseClient.apiGet(token,"/api/mobile/v2/messaggi?conversation_id="+SupabaseClient.eq(conversationId));
                 JSONArray arr=payload.optJSONArray("messaggi");if(arr==null)arr=new JSONArray();
                 JSONObject readBody=new JSONObject().put("action","read").put("conversation_id",conversationId);
-                SupabaseClient.apiPost(token,"/api/mobile/messaggi",readBody);
+                SupabaseClient.apiPost(token,"/api/mobile/v2/messaggi",readBody);
                 getPreferences(MODE_PRIVATE).edit().putInt("msgUnread",Math.max(0,payload.optInt("unread_total",0))).apply();
                 final JSONArray data=arr;
-                runOnUiThread(()->renderChatMessages(messages,data));
+                runOnUiThread(()->{if(messages.isAttachedToWindow())renderChatMessages(messages,data);});
             }catch(Exception ex){runOnUiThread(()->{messages.removeAllViews();messages.addView(text("Errore: "+friendly(ex),14,false));});}
         });
     }
@@ -438,10 +589,7 @@ public class MainActivity extends Activity {
     private void renderContacts(LinearLayout list,JSONArray arr,String q){list.removeAllViews();String n=q.toLowerCase(Locale.ITALY).trim();int shown=0;for(int i=0;i<arr.length();i++)try{JSONObject o=arr.getJSONObject(i);String nome=(clean(o.optString("cognome"))+" "+clean(o.optString("nome"))).trim(),email=clean(o.optString("email")),cell=clean(o.optString("cell")),tel=clean(o.optString("tel"));if(!(nome+" "+email+" "+cell+" "+tel).toLowerCase(Locale.ITALY).contains(n))continue;LinearLayout c=card();c.addView(text(nome.isEmpty()?"Contatto":nome,18,true));if(!cell.isEmpty()||!tel.isEmpty()){String p=!cell.isEmpty()?cell:tel;TextView v=text("☎  "+p,15,false);v.setTextColor(blue);v.setOnClickListener(x->startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+p))));c.addView(v);}if(!email.isEmpty()){TextView e=text("✉  "+email,15,false);e.setTextColor(blue);e.setOnClickListener(x->startActivity(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"+email))));c.addView(e);}list.addView(c,cardLp());shown++;if(shown>=150)break;}catch(Exception ignore){}if(shown==0)list.addView(text("Nessun contatto trovato.",16,false));}
 
     // PRESENZE
-    private void showPresenze(){
-        Calendar now=Calendar.getInstance();
-        showPresenzeMonth(now.get(Calendar.YEAR),now.get(Calendar.MONTH));
-    }
+    private void showPresenze(){showStudioPresenze(nextWorkingDay(),"");}
 
     private void showPresenzeMonth(int y,int m){
         Calendar normalized=new GregorianCalendar(y,m,1);
@@ -503,7 +651,7 @@ public class MainActivity extends Activity {
         final int currentYear=y,currentMonth=m;
         prev.setOnClickListener(v->showPresenzeMonth(currentYear,currentMonth-1));
         next.setOnClickListener(v->showPresenzeMonth(currentYear,currentMonth+1));
-        TextView h=text("Tocca un giorno lavorativo per scegliere il codice presenza.",14,false); h.setTextColor(Color.GRAY); content.addView(h);
+        TextView h=text("Riepilogo Payroll. Per comunicare la presenza usa Presenze studio; per ferie e permessi usa la richiesta dedicata.",14,false); h.setTextColor(Color.GRAY); content.addView(h);
         Calendar max=Calendar.getInstance(); max.add(Calendar.DAY_OF_MONTH,1); String maxKey=dayFmt.format(max.getTime());
         int days=new GregorianCalendar(y,m,1).getActualMaximum(Calendar.DAY_OF_MONTH);
         for(int d=1;d<=days;d++){
@@ -514,7 +662,7 @@ public class MainActivity extends Activity {
             LinearLayout row=card(); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(text(String.format(Locale.ITALY,"%02d/%02d",d,m+1),17,true),new LinearLayout.LayoutParams(0,-2,1));
             TextView code=text(display.isEmpty()?"—":display,18,true); code.setTextColor(key.compareTo(maxKey)<=0?blue:Color.GRAY); row.addView(code);
-            if(key.compareTo(maxKey)<=0&&!weekend) row.setOnClickListener(v->showPresenceCodeDialog(key,selectedRaw,codes)); else row.setAlpha(.7f);
+            if(weekend)row.setAlpha(.7f);
             content.addView(row,cardLp());
         }
     }
@@ -656,7 +804,7 @@ public class MainActivity extends Activity {
 
     private String presenceDisplay(String raw){if(raw==null)return "";if("Pp".equals(raw))return "P";if("Ps".equals(raw))return "SW";return raw;}
     private void showPresenceCodeDialog(String date,String current,JSONArray codes){ArrayList<String> labels=new ArrayList<>(),values=new ArrayList<>();for(int i=0;i<codes.length();i++)try{JSONObject o=codes.getJSONObject(i);String raw=o.optString("codice");if(raw.isEmpty())continue;String disp=presenceDisplay(raw),desc=clean(o.optString("descrizione"));if("Pp".equals(raw))desc="Presente in ufficio";if("Ps".equals(raw))desc="Smart working";values.add(raw);labels.add(desc.isEmpty()?disp:disp+" · "+desc);}catch(Exception ignore){}int checked=-1;for(int i=0;i<values.size();i++)if(values.get(i).equals(current))checked=i;new AlertDialog.Builder(this).setTitle("Presenza del "+date.substring(8,10)+"/"+date.substring(5,7)).setSingleChoiceItems(labels.toArray(new String[0]),checked,(d,w)->{d.dismiss();savePresence(date,values.get(w));}).setNegativeButton("Annulla",null).show();}
-    private void savePresence(String date,String rawCode){io.execute(()->{try{JSONObject b=new JSONObject().put("utente_id",userId).put("studio_id",studioId).put("data_presenza",date).put("codice_presenza",rawCode).put("inserito_da",userId).put("updated_at",new Date().toInstant().toString());SupabaseClient.upsert(token,"tbpresenze_dipendenti",b);runOnUiThread(()->{Toast.makeText(this,"Presenza salvata",Toast.LENGTH_SHORT).show();showPresenze();});}catch(Exception ex){runOnUiThread(()->Toast.makeText(this,"Errore: "+friendly(ex),Toast.LENGTH_LONG).show());}});}
+    private void savePresence(String date,String rawCode){io.execute(()->{try{JSONObject b=new JSONObject().put("utente_id",userId).put("studio_id",studioId).put("data_presenza",date).put("codice_presenza",rawCode).put("inserito_da",userId).put("updated_at",new Date().toInstant().toString());JSONObject saved=SupabaseClient.upsert(token,"tbpresenze_dipendenti",b);if(!rawCode.equals(saved.optString("codice_presenza")))throw new Exception("Salvataggio non confermato");runOnUiThread(()->{Toast.makeText(this,"Presenza salvata",Toast.LENGTH_SHORT).show();showPresenze();});}catch(Exception ex){runOnUiThread(()->Toast.makeText(this,"Errore: "+friendly(ex),Toast.LENGTH_LONG).show());}});}
 
 
     // CLIENTI
@@ -1082,3 +1230,4 @@ public class MainActivity extends Activity {
     private void showError(String area,Exception ex){content.removeAllViews();content.addView(text("Non riesco a caricare "+area+".",20,true));content.addView(text(friendly(ex),14,false));Button r=button("Riprova",true);content.addView(r);if("Agenda".equals(area))r.setOnClickListener(v->showAgenda());else if("Messaggi".equals(area))r.setOnClickListener(v->showMessaggi());else r.setOnClickListener(v->showPresenze());}
     private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
 }
+
