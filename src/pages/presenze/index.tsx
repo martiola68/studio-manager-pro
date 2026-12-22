@@ -102,6 +102,13 @@ type LooseSupabaseClient = {
   from: (table: string) => any;
 };
 
+function getPresenceErrorMessage(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message || '');
+  }
+  return typeof error === 'string' ? error : '';
+}
+
 function getBrowserSupabaseClient() {
   if (typeof window === 'undefined') {
     throw new Error('Supabase client disponibile solo nel browser.');
@@ -436,6 +443,10 @@ export default function PresenzePage() {
   const [dipendenti, setDipendenti] = useState<Dipendente[]>([]);
   const [richiesteFeriePermessi, setRichiesteFeriePermessi] = useState<RichiestaFeriePermessi[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  // Snapshot del DB, separato dai valori modificati a video.
+  const [persistedValues, setPersistedValues] = useState<Record<string, string>>({});
+  const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<'extra' | 'permessi' | 'legenda' | null>(null);
   const [lockedCells, setLockedCells] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -533,6 +544,7 @@ const days = useMemo<DayInfo[]>(() => {
     const supabase = getBrowserSupabaseClient();
 
     setLoading(true);
+    setLoadedMonth(null);
     setError(null);
     setSuccess(null);
 
@@ -702,31 +714,53 @@ const days = useMemo<DayInfo[]>(() => {
       );
       setRichiesteFeriePermessi(loadedRichieste);
 
-      const { data: presenzeData, error: presenzeError } = await supabase
-        .from('tbpresenze_dipendenti')
-        .select(`
-  id,
-  studio_id,
-  utente_id,
-  data_presenza,
-  codice_presenza,
-  note,
-  inserito_da,
-  richiesta_ferie_permessi_id,
-  generata_da_richiesta_ferie_permessi
-`)
-        .eq('studio_id', typedUser.studio_id)
-        .gte('data_presenza', startDate)
-        .lte('data_presenza', endDate)
-        .in('utente_id', employeeIds);
+      // Evita il limite di righe di Supabase nella vista di tutti i dipendenti.
+      // Al massimo 20 x 31 = 620 righe per richiesta.
+      const presenzeData: Presenza[] = [];
+      for (let offset = 0; offset < employeeIds.length; offset += 20) {
+        const { data, error: presenzeError } = await supabase
+          .from('tbpresenze_dipendenti')
+          .select('id,studio_id,utente_id,data_presenza,codice_presenza,note,inserito_da,richiesta_ferie_permessi_id,generata_da_richiesta_ferie_permessi')
+          .eq('studio_id', typedUser.studio_id)
+          .gte('data_presenza', startDate)
+          .lte('data_presenza', endDate)
+          .in('utente_id', employeeIds.slice(offset, offset + 20));
+        if (presenzeError) throw presenzeError;
+        presenzeData.push(...((data ?? []) as Presenza[]));
+      }
 
-      if (presenzeError) throw presenzeError;
+      const progressiveStartDate = toDateKey(MIN_YEAR, MIN_MONTH_INDEX, 1);
+      const { data: presenzeStorichePersonaliData, error: presenzeStorichePersonaliError } =
+        await supabase
+          .from('tbpresenze_dipendenti')
+          .select(`
+            id,
+            studio_id,
+            utente_id,
+            data_presenza,
+            codice_presenza,
+            note,
+            inserito_da,
+            richiesta_ferie_permessi_id,
+            generata_da_richiesta_ferie_permessi
+          `)
+          .eq('studio_id', typedUser.studio_id)
+          .eq('utente_id', typedUser.id)
+          .gte('data_presenza', progressiveStartDate)
+          .lte('data_presenza', endDate);
+
+      if (presenzeStorichePersonaliError) throw presenzeStorichePersonaliError;
+
+      const presenzePerRiepilogo = [
+        ...((presenzeStorichePersonaliData ?? []) as Presenza[]),
+        ...((presenzeData ?? []) as Presenza[]),
+      ];
 
       const loadedValues: Record<string, string> = {};
 
      const loadedLockedCells: Record<string, boolean> = {};
 
-(presenzeData ?? []).forEach((presence: Presenza) => {
+presenzePerRiepilogo.forEach((presence: Presenza) => {
   const key = `${presence.utente_id}|${presence.data_presenza}`;
 
   loadedValues[key] = presence.codice_presenza;
@@ -737,7 +771,8 @@ const days = useMemo<DayInfo[]>(() => {
   );
 });
 
-setLockedCells(loadedLockedCells);
+      setLockedCells(loadedLockedCells);
+      setPersistedValues({ ...loadedValues });
       const loadedHolidaysByDate = new Map<string, Festivita>();
       loadedFestivita.forEach((item) => loadedHolidaysByDate.set(item.data_festivita, item));
 
@@ -771,9 +806,10 @@ setLockedCells(loadedLockedCells);
       });
 
       setValues(loadedValues);
+      setLoadedMonth(startDate);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Errore durante il caricamento delle presenze.';
+        getPresenceErrorMessage(err) || 'Errore durante il caricamento delle presenze.';
       setError(message);
     } finally {
       setLoading(false);
@@ -789,7 +825,7 @@ const canEditEmployee = (utenteId: string) => {
 };
 
   const handleChange = (utenteId: string, date: string, code: string) => {
-    if (!canEditEmployee(utenteId)) return;
+    if (!canEditEmployee(utenteId) || saving || loading || loadedMonth !== startDate) return;
 
     setSuccess(null);
     setValues((prev) => ({ ...prev, [`${utenteId}|${date}`]: code }));
@@ -826,71 +862,72 @@ const getCode = (utenteId: string, day: DayInfo) => {
     const totale = {
       pRichiesto: 0,
       pMese: 0,
+      pTotale: 0,
       pfRichiesto: 0,
       pfMese: 0,
+      pfTotale: 0,
       l104Richiesto: 0,
       l104Mese: 0,
+      l104Totale: 0,
       alRichiesto: 0,
       alMese: 0,
+      alTotale: 0,
       ferieRichieste: 0,
       feriePrese: 0,
+      ferieTotali: 0,
       extraStOre: 0,
       extraLsOre: 0,
     };
 
-    dipendenti.forEach((dipendente) => {
-      const summary = summarize(
-        days.map((day) => {
-          if (
-            (dipendente.data_assunzione && day.date < dipendente.data_assunzione) ||
-            (dipendente.data_cessazione && day.date > dipendente.data_cessazione)
-          ) {
-            return '';
-          }
-
-          const savedCode = values[`${dipendente.utente_id}|${day.date}`];
-          if (savedCode) return savedCode;
-          if (day.isWeekend || day.isHoliday) return DEFAULT_NON_WORKDAY_CODE;
-          return '';
-        }),
-      );
-
-      totale.pMese += summary.permessiOre;
-      totale.pfMese += summary.permessiPfOre;
-      totale.l104Mese += summary.permessi104Ore;
-      totale.alMese += summary.allattamentoOre;
-      totale.feriePrese += summary.ferie;
-    });
-
+    // Extra approvati nel mese selezionato: totali di studio,
+    // indipendenti dal riepilogo progressivo personale.
     richiesteFeriePermessi.forEach((richiesta) => {
-      if (richiesta.tipo_richiesta === 'extra') {
-        if (richiesta.stato === 'approvata') {
-          if (richiesta.tipo_permesso === 'ST') totale.extraStOre += Number(richiesta.ore || 0);
-          if (richiesta.tipo_permesso === 'LS') totale.extraLsOre += Number(richiesta.ore || 0);
-        }
-        return;
-      }
-      if (richiesta.tipo_richiesta === 'permesso') {
-        const ore = Number(richiesta.ore || 0);
-        if (richiesta.tipo_permesso === 'PF') totale.pfRichiesto += ore;
-        else if (richiesta.tipo_permesso === '104') totale.l104Richiesto += ore;
-        else if (richiesta.tipo_permesso === 'AL') totale.alRichiesto += ore;
-        else totale.pRichiesto += ore;
-        return;
-      }
-
-      const fineRichiesta = richiesta.data_fine || richiesta.data_inizio;
-      totale.ferieRichieste += days.filter(
-        (day) =>
-          day.date >= richiesta.data_inizio &&
-          day.date <= fineRichiesta &&
-          !day.isWeekend &&
-          !day.isHoliday,
-      ).length;
+      if (richiesta.tipo_richiesta !== 'extra' || richiesta.stato !== 'approvata') return;
+      if (richiesta.data_inizio < startDate || richiesta.data_inizio > endDate) return;
+      if (richiesta.tipo_permesso === 'ST') totale.extraStOre += Number(richiesta.ore || 0);
+      if (richiesta.tipo_permesso === 'LS') totale.extraLsOre += Number(richiesta.ore || 0);
     });
+
+    if (!currentUser?.id) return totale;
+
+    const progressiveStartDate = toDateKey(MIN_YEAR, MIN_MONTH_INDEX, 1);
+
+    Object.entries(values).forEach(([key, code]) => {
+      const separatorIndex = key.indexOf('|');
+      if (separatorIndex === -1) return;
+
+      const utenteId = key.slice(0, separatorIndex);
+      const data = key.slice(separatorIndex + 1);
+
+      if (utenteId !== currentUser.id) return;
+      if (data < progressiveStartDate || data > endDate) return;
+
+      const summary = summarize([code]);
+      const isMeseSelezionato = data >= startDate;
+
+      if (isMeseSelezionato) {
+        totale.pMese += summary.permessiOre;
+        totale.pfMese += summary.permessiPfOre;
+        totale.l104Mese += summary.permessi104Ore;
+        totale.alMese += summary.allattamentoOre;
+        totale.feriePrese += summary.ferie;
+      } else {
+        totale.pRichiesto += summary.permessiOre;
+        totale.pfRichiesto += summary.permessiPfOre;
+        totale.l104Richiesto += summary.permessi104Ore;
+        totale.alRichiesto += summary.allattamentoOre;
+        totale.ferieRichieste += summary.ferie;
+      }
+    });
+
+    totale.pTotale = totale.pRichiesto + totale.pMese;
+    totale.pfTotale = totale.pfRichiesto + totale.pfMese;
+    totale.l104Totale = totale.l104Richiesto + totale.l104Mese;
+    totale.alTotale = totale.alRichiesto + totale.alMese;
+    totale.ferieTotali = totale.ferieRichieste + totale.feriePrese;
 
     return totale;
-  }, [days, dipendenti, richiesteFeriePermessi, values]);
+  }, [currentUser?.id, endDate, startDate, values, richiesteFeriePermessi]);
 
 const validateRequiredWorkdays = () => {
   const today = new Date();
@@ -918,6 +955,8 @@ const validateRequiredWorkdays = () => {
 
       if (day.date > todayKey) return false;
       if (day.isWeekend || day.isHoliday) return false;
+      if (dipendente.data_assunzione && day.date < dipendente.data_assunzione) return false;
+      if (dipendente.data_cessazione && day.date > dipendente.data_cessazione) return false;
 
       const fridayOfDayWeek = getFridayOfWeek(dayDate);
 
@@ -944,7 +983,7 @@ const validateRequiredWorkdays = () => {
 };
 
   const saveMonth = async () => {
-    if (!currentUser) return;
+    if (!currentUser || saving || loading || loadedMonth !== startDate || isLockedPeriod) return;
 
     const supabase = getBrowserSupabaseClient();
 
@@ -956,6 +995,7 @@ const validateRequiredWorkdays = () => {
       validateRequiredWorkdays();
 
       const overLimitEmployee = dipendenti.find((dipendente) => {
+        if (!canEditEmployee(dipendente.utente_id)) return false;
         const summary = getSummaryForEmployee(dipendente.utente_id);
 
         return summary.permessi104Ore > 24;
@@ -970,71 +1010,123 @@ const validateRequiredWorkdays = () => {
         );
       }
 
-      const editableDipendenti = dipendenti.filter((dipendente) =>
-        canEditEmployee(dipendente.utente_id),
-      );
+      // Scrive solo le differenze, mai le righe generate da richieste approvate.
+      const employee = dipendenti.find((dipendente) => canEditEmployee(dipendente.utente_id));
+      if (!employee) return;
+      const changes: { date: string; before: string; after: string }[] = [];
+      const maxEditableDateKey = getMaxEditableDateKey();
+      for (const day of days) {
+        const key = `${employee.utente_id}|${day.date}`;
+        if (day.date > maxEditableDateKey || lockedCells[key]) continue;
+        if (employee.data_assunzione && day.date < employee.data_assunzione) continue;
+        if (employee.data_cessazione && day.date > employee.data_cessazione) continue;
+        const before = persistedValues[key] || '';
+        const after = getCode(employee.utente_id, day) || '';
+        if (before !== after) changes.push({ date: day.date, before, after });
+      }
+      if (!changes.length) {
+        setSuccess('Nessuna modifica da salvare.');
+        return;
+      }
 
-     const rowsToUpsert: any[] = [];
-const rowsToDelete: { utente_id: string; data_presenza: string }[] = [];
+      const scope = () => supabase.from('tbpresenze_dipendenti');
+      const readBack = async () => {
+        const { data, error: readError } = await scope()
+          .select('data_presenza,codice_presenza,richiesta_ferie_permessi_id,generata_da_richiesta_ferie_permessi')
+          .eq('studio_id', currentUser.studio_id)
+          .eq('utente_id', employee.utente_id)
+          .gte('data_presenza', startDate)
+          .lte('data_presenza', endDate);
+        if (readError) throw readError;
+        return new Map<string, Presenza>(
+          ((data ?? []) as Presenza[]).map((row) => [row.data_presenza, row]),
+        );
+      };
 
-const maxEditableDateKey = getMaxEditableDateKey();
+      // Protegge da modifiche concorrenti e richieste approvate nel frattempo.
+      const existing = await readBack();
+      for (const change of changes) {
+        const row = existing.get(change.date);
+        if (row?.generata_da_richiesta_ferie_permessi || row?.richiesta_ferie_permessi_id ||
+            (row?.codice_presenza || '') !== change.before) {
+          throw new Error(`La presenza del ${change.date} è stata modificata nel frattempo. Premi Aggiorna prima di riprovare.`);
+        }
+      }
 
-editableDipendenti.forEach((dipendente) => {
-  days.forEach((day) => {
-    if (day.date > maxEditableDateKey) return;
+      const timestamp = new Date().toISOString();
+      let writeError: unknown = null;
+      try {
+        const inserts = changes.filter((change) => !change.before && change.after);
+        if (inserts.length) {
+          const { data, error: insertError } = await scope()
+            .insert(inserts.map((change) => ({
+              studio_id: currentUser.studio_id,
+              utente_id: employee.utente_id,
+              data_presenza: change.date,
+              codice_presenza: change.after,
+              inserito_da: currentUser.id,
+              updated_at: timestamp,
+            })))
+            .select('data_presenza,codice_presenza');
+          if (insertError) throw insertError;
+          if (!data || data.length !== inserts.length) {
+            throw new Error('Il database non ha confermato tutte le nuove presenze.');
+          }
+        }
 
-    const codicePresenza = getCode(dipendente.utente_id, day);
+        for (const change of changes.filter((item) => item.before)) {
+          const mutation = change.after
+            ? scope().update({
+                codice_presenza: change.after,
+                inserito_da: currentUser.id,
+                updated_at: timestamp,
+              })
+            : scope().delete();
+          const { data, error: mutationError } = await mutation
+            .eq('studio_id', currentUser.studio_id)
+            .eq('utente_id', employee.utente_id)
+            .eq('data_presenza', change.date)
+            .eq('codice_presenza', change.before)
+            // I record legacy possono avere il flag NULL, non soltanto false.
+            .or('generata_da_richiesta_ferie_permessi.is.null,generata_da_richiesta_ferie_permessi.eq.false')
+            .is('richiesta_ferie_permessi_id', null)
+            .select('data_presenza,codice_presenza');
+          if (mutationError) throw mutationError;
+          if (!data || data.length !== 1) {
+            throw new Error(`Il database non ha confermato la modifica del ${change.date}. Verifica i permessi o aggiorna il mese.`);
+          }
+        }
+      } catch (err) {
+        writeError = err;
+      }
 
-    if (!codicePresenza || codicePresenza === '-') {
-      rowsToDelete.push({
-        utente_id: dipendente.utente_id,
-        data_presenza: day.date,
-      });
-      return;
-    }
+      // Rilettura reale del mese: conferma solo i valori effettivamente persistiti.
+      const actual = await readBack();
+      const confirmed: Record<string, string> = {};
+      const notSaved: string[] = [];
+      for (const change of changes) {
+        const code = actual.get(change.date)?.codice_presenza || '';
+        if (code === change.after) {
+          confirmed[`${employee.utente_id}|${change.date}`] = code;
+        } else {
+          notSaved.push(change.date);
+        }
+      }
+      setPersistedValues((previous) => ({ ...previous, ...confirmed }));
 
-    rowsToUpsert.push({
-      studio_id: currentUser.studio_id,
-      utente_id: dipendente.utente_id,
-      data_presenza: day.date,
-      codice_presenza: codicePresenza,
-      inserito_da: currentUser.id,
-      updated_at: new Date().toISOString(),
-    });
-  });
-});
+      if (writeError || notSaved.length) {
+        const detail = writeError ? getPresenceErrorMessage(writeError) : '';
+        throw new Error(
+          [notSaved.length ? `Presenze non confermate: ${notSaved.join(', ')}.` : '',
+           detail, 'Le modifiche non confermate restano a video; verifica e riprova.']
+            .filter(Boolean).join(' '),
+        );
+      }
 
-if (rowsToDelete.length > 0) {
-  for (const row of rowsToDelete) {
-    const { error: deleteError } = await supabase
-      .from('tbpresenze_dipendenti')
-      .delete()
-      .eq('studio_id', currentUser.studio_id)
-      .eq('utente_id', row.utente_id)
-      .eq('data_presenza', row.data_presenza)
-      .eq('generata_da_richiesta_ferie_permessi', false);
-
-    if (deleteError) throw deleteError;
-  }
-}
-
-if (rowsToUpsert.length > 0) {
-  const { error: upsertError } = await supabase
-    .from('tbpresenze_dipendenti')
-    .upsert(rowsToUpsert, { onConflict: 'utente_id,data_presenza' });
-
-  if (upsertError) throw upsertError;
-}
-
-if (rowsToUpsert.length === 0 && rowsToDelete.length === 0) {
-  setSuccess('Nessuna presenza da salvare.');
-  return;
-}
-
-      setSuccess('Presenze del mese salvate correttamente.');
+      setSuccess('Presenze del mese salvate e verificate correttamente.');
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Errore durante il salvataggio delle presenze.';
+        getPresenceErrorMessage(err) || 'Errore durante il salvataggio delle presenze.';
       setError(message);
     } finally {
       setSaving(false);
@@ -1273,6 +1365,7 @@ ${dipendentiXml}
                 loading ||
                 saving ||
                 isLockedPeriod ||
+                loadedMonth !== startDate ||
                 !dipendenti.some((dipendente) => canEditEmployee(dipendente.utente_id))
               }
             >
@@ -1287,68 +1380,18 @@ ${dipendentiXml}
           </div>
         )}
 
-        <Card>
-         <CardHeader className="pb-1">
-            <CardTitle className="text-base">Periodo</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="mb-3 rounded-lg border-2 border-indigo-300 bg-indigo-50 px-4 py-3" data-testid="payroll-extra-summary">
-              <div className="mb-2 text-sm font-bold text-indigo-950">Riepilogo extra del mese (ST + LS)</div>
-              <div className="flex flex-wrap gap-5 text-sm text-indigo-950">
-                <span><strong>ST straordinario:</strong> {formatHoursMinutes(riepilogoPermessi.extraStOre)}</span>
-                <span><strong>LS supplementare:</strong> {formatHoursMinutes(riepilogoPermessi.extraLsOre)}</span>
-                <span><strong>Totale extra:</strong> {formatHoursMinutes(riepilogoPermessi.extraStOre + riepilogoPermessi.extraLsOre)}</span>
-              </div>
-            </div>
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
-              <div className="flex flex-1 flex-wrap gap-2">
-                <div className="min-w-[150px] rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 shadow-sm">
-                  <div className="text-xs font-semibold text-orange-900">Permesso P</div>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <div><div className="text-[10px] uppercase text-orange-700">Tot. richiesto</div><div className="text-sm font-bold text-orange-950">{formatHoursMinutes(riepilogoPermessi.pRichiesto)}</div></div>
-                    <div className="text-right"><div className="text-[10px] uppercase text-orange-700">Tot. mese</div><div className="text-sm font-bold text-orange-950">{formatHoursMinutes(riepilogoPermessi.pMese)}</div></div>
-                  </div>
-                </div>
-
-                <div className="min-w-[150px] rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 shadow-sm">
-                  <div className="text-xs font-semibold text-amber-900">Permesso PF</div>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <div><div className="text-[10px] uppercase text-amber-700">Tot. richiesto</div><div className="text-sm font-bold text-amber-950">{formatHoursMinutes(riepilogoPermessi.pfRichiesto)}</div></div>
-                    <div className="text-right"><div className="text-[10px] uppercase text-amber-700">Tot. mese</div><div className="text-sm font-bold text-amber-950">{formatHoursMinutes(riepilogoPermessi.pfMese)}</div></div>
-                  </div>
-                </div>
-
-                <div className="min-w-[150px] rounded-lg border border-pink-200 bg-pink-50 px-3 py-2 shadow-sm">
-                  <div className="text-xs font-semibold text-pink-900">Permesso L.104</div>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <div><div className="text-[10px] uppercase text-pink-700">Tot. richiesto</div><div className="text-sm font-bold text-pink-950">{formatHoursMinutes(riepilogoPermessi.l104Richiesto)}</div></div>
-                    <div className="text-right"><div className="text-[10px] uppercase text-pink-700">Tot. mese</div><div className="text-sm font-bold text-pink-950">{formatHoursMinutes(riepilogoPermessi.l104Mese)}</div></div>
-                  </div>
-                </div>
-
-                <div className="min-w-[150px] rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 shadow-sm">
-                  <div className="text-xs font-semibold text-teal-900">Allattamento AL</div>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <div><div className="text-[10px] uppercase text-teal-700">Tot. richiesto</div><div className="text-sm font-bold text-teal-950">{formatHoursMinutes(riepilogoPermessi.alRichiesto)}</div></div>
-                    <div className="text-right"><div className="text-[10px] uppercase text-teal-700">Tot. mese</div><div className="text-sm font-bold text-teal-950">{formatHoursMinutes(riepilogoPermessi.alMese)}</div></div>
-                  </div>
-                </div>
-
-                <div className="min-w-[150px] rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 shadow-sm">
-                  <div className="text-xs font-semibold text-sky-900">Ferie</div>
-                  <div className="mt-1 flex items-end justify-between gap-3">
-                    <div><div className="text-[10px] uppercase text-sky-700">Tot. richiesto</div><div className="text-sm font-bold text-sky-950">{riepilogoPermessi.ferieRichieste} gg</div></div>
-                    <div className="text-right"><div className="text-[10px] uppercase text-sky-700">Ferie prese</div><div className="text-sm font-bold text-sky-950">{riepilogoPermessi.feriePrese} gg</div></div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-end gap-3 xl:ml-auto">
+        <Card className="payroll-presenze-periodo-card">
+          <div className="p-3 sm:p-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <h3 className="self-center text-sm font-semibold">Periodo</h3>
+              <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[180px]">
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
                     Mese
                   </label>
                   <select
+  disabled={loading || saving}
   value={String(monthIndex)}
   onChange={(e) => setMonthIndex(Number(e.target.value))}
   className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -1366,6 +1409,7 @@ ${dipendentiXml}
                     Anno
                   </label>
                  <select
+  disabled={loading || saving}
   value={String(year)}
   onChange={(e) => setYear(Number(e.target.value))}
   className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -1378,8 +1422,131 @@ ${dipendentiXml}
 </select>
                 </div>
               </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  ['extra', 'Riepilogo extra (ST + LS)'],
+                  ['permessi', 'Riepilogo permessi e ferie'],
+                  ['legenda', 'Legenda e istruzioni'],
+                ] as const).map(([panel, label]) => (
+                  <button
+                    key={panel}
+                    type="button"
+                    aria-expanded={openPanel === panel}
+                    aria-controls={`presenze-panel-${panel}`}
+                    onClick={() => setOpenPanel((previous) => previous === panel ? null : panel)}
+                    className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium ${openPanel === panel ? 'border-sky-400 bg-sky-100 text-sky-900' : 'border-slate-300 bg-white hover:bg-slate-50'}`}
+                  >
+                    {label}
+                    <span aria-hidden="true" className={`inline-block transition-transform ${openPanel === panel ? 'rotate-180' : ''}`}>▾</span>
+                  </button>
+                ))}
+              </div>
             </div>
+            <div id="presenze-panel-extra" hidden={openPanel !== 'extra'}>
+            <div className="mt-3 rounded-lg border-2 border-indigo-300 bg-indigo-50 px-4 py-3" data-testid="payroll-extra-summary">
+              <div className="mb-2 text-sm font-bold text-indigo-950">Riepilogo extra del mese (ST + LS)</div>
+              <div className="flex flex-wrap gap-5 text-sm text-indigo-950">
+                <span><strong>ST straordinario:</strong> {formatHoursMinutes(riepilogoPermessi.extraStOre)}</span>
+                <span><strong>LS supplementare:</strong> {formatHoursMinutes(riepilogoPermessi.extraLsOre)}</span>
+                <span><strong>Totale extra:</strong> {formatHoursMinutes(riepilogoPermessi.extraStOre + riepilogoPermessi.extraLsOre)}</span>
+              </div>
+            </div>
+            </div>
+            <div id="presenze-panel-permessi" hidden={openPanel !== 'permessi'}>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <div className="min-w-[175px] rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 shadow-sm">
+                  <div className="text-xs font-semibold text-orange-900">Permesso P</div>
+                  <div className="mt-1 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[9px] uppercase leading-tight text-orange-700">Già richiesti</div>
+                      <div className="text-sm font-bold text-orange-950">{formatHoursMinutes(riepilogoPermessi.pRichiesto)}</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[9px] uppercase leading-tight text-orange-700">In corso</div>
+                      <div className="text-sm font-bold text-orange-950">{formatHoursMinutes(riepilogoPermessi.pMese)}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase leading-tight text-orange-700">Tot. usufruiti</div>
+                      <div className="text-sm font-bold text-orange-950">{formatHoursMinutes(riepilogoPermessi.pTotale)}</div>
+                    </div>
+                  </div>
+                </div>
 
+                <div className="min-w-[175px] rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 shadow-sm">
+                  <div className="text-xs font-semibold text-amber-900">Permesso PF</div>
+                  <div className="mt-1 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[9px] uppercase leading-tight text-amber-700">Già richiesti</div>
+                      <div className="text-sm font-bold text-amber-950">{formatHoursMinutes(riepilogoPermessi.pfRichiesto)}</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[9px] uppercase leading-tight text-amber-700">In corso</div>
+                      <div className="text-sm font-bold text-amber-950">{formatHoursMinutes(riepilogoPermessi.pfMese)}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase leading-tight text-amber-700">Tot. usufruiti</div>
+                      <div className="text-sm font-bold text-amber-950">{formatHoursMinutes(riepilogoPermessi.pfTotale)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="min-w-[175px] rounded-lg border border-pink-200 bg-pink-50 px-3 py-2 shadow-sm">
+                  <div className="text-xs font-semibold text-pink-900">Permesso L.104</div>
+                  <div className="mt-1 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[9px] uppercase leading-tight text-pink-700">Già richiesti</div>
+                      <div className="text-sm font-bold text-pink-950">{formatHoursMinutes(riepilogoPermessi.l104Richiesto)}</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[9px] uppercase leading-tight text-pink-700">In corso</div>
+                      <div className="text-sm font-bold text-pink-950">{formatHoursMinutes(riepilogoPermessi.l104Mese)}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase leading-tight text-pink-700">Tot. usufruiti</div>
+                      <div className="text-sm font-bold text-pink-950">{formatHoursMinutes(riepilogoPermessi.l104Totale)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="min-w-[175px] rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 shadow-sm">
+                  <div className="text-xs font-semibold text-teal-900">Allattamento AL</div>
+                  <div className="mt-1 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[9px] uppercase leading-tight text-teal-700">Già richiesti</div>
+                      <div className="text-sm font-bold text-teal-950">{formatHoursMinutes(riepilogoPermessi.alRichiesto)}</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[9px] uppercase leading-tight text-teal-700">In corso</div>
+                      <div className="text-sm font-bold text-teal-950">{formatHoursMinutes(riepilogoPermessi.alMese)}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase leading-tight text-teal-700">Tot. usufruiti</div>
+                      <div className="text-sm font-bold text-teal-950">{formatHoursMinutes(riepilogoPermessi.alTotale)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="min-w-[175px] rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 shadow-sm">
+                  <div className="text-xs font-semibold text-sky-900">Ferie</div>
+                  <div className="mt-1 grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[9px] uppercase leading-tight text-sky-700">Già richiesti</div>
+                      <div className="text-sm font-bold text-sky-950">{riepilogoPermessi.ferieRichieste} gg</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[9px] uppercase leading-tight text-sky-700">In corso</div>
+                      <div className="text-sm font-bold text-sky-950">{riepilogoPermessi.feriePrese} gg</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase leading-tight text-sky-700">Tot. usufruiti</div>
+                      <div className="text-sm font-bold text-sky-950">{riepilogoPermessi.ferieTotali} gg</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="presenze-panel-legenda" hidden={openPanel !== 'legenda'}>
             <div className="mt-4 flex flex-wrap gap-2 text-xs text-muted-foreground">
                 <Badge className="border bg-green-100 text-green-800 hover:bg-green-100">
                   P ufficio
@@ -1429,7 +1596,8 @@ ${dipendentiXml}
     Sabati, domeniche e festivi vengono compilati automaticamente come non lavorativi.
   </p>
 </div>
-          </CardContent>
+            </div>
+          </div>
         </Card>
 
         {error && (
@@ -1445,12 +1613,12 @@ ${dipendentiXml}
         )}
 
         <Card className="payroll-presenze-mese-card">
-          <CardHeader className="pb-3">
+          <CardHeader className="!p-3 sm:!px-4">
             <CardTitle className="text-base">
               {MONTHS[monthIndex]} {year}
             </CardTitle>
           </CardHeader>
-          <CardContent className="payroll-presenze-mese-content">
+          <CardContent className="payroll-presenze-mese-content !px-3 !pb-3 sm:!px-4">
             {loading ? (
               <div className="py-8 text-center text-sm text-muted-foreground">
                 Caricamento presenze...
@@ -1465,7 +1633,7 @@ ${dipendentiXml}
               </div>
             ) : (
 
-<div className="payroll-presenze-grid-scroll max-h-[320px] w-full overflow-auto rounded-md border" role="region" aria-label="Presenze dipendenti: scorrimento verticale e orizzontale" tabIndex={0}>
+<div className="payroll-presenze-grid-scroll w-full overflow-auto rounded-md border" role="region" aria-label="Presenze dipendenti: scorrimento verticale e orizzontale" tabIndex={0}>
   <div
     className="min-w-max text-xs"
     style={{
@@ -1570,6 +1738,10 @@ const isFutureDay = day.date > maxEditableDateKey;
                 <select
         disabled={
   isLockedPeriod ||
+  saving ||
+  loadedMonth !== startDate ||
+  Boolean(dipendente.data_assunzione && day.date < dipendente.data_assunzione) ||
+  Boolean(dipendente.data_cessazione && day.date > dipendente.data_cessazione) ||
   !canEditEmployee(dipendente.utente_id) ||
   isLockedByRequest ||
   isFutureDay ||
@@ -1869,3 +2041,4 @@ Grazie per la collaborazione.
     </>
   );
 }
+
