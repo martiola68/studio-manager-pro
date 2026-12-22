@@ -1,0 +1,25 @@
+name: Test SMP Mobile isolated database
+on:
+  push:
+    branches: [smp-mobile-backend-v2]
+    paths: ["supabase/migrations/20261222120000_mobile_presenze_push.sql", "tests/smp-mobile-*.sql", ".github/workflows/smp-mobile-backend-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: local-only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export PGPASSWORD=local-only
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261222120000_mobile_presenze_push.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-test.sql

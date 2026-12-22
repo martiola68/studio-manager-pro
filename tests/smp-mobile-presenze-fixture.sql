@@ -1,0 +1,13 @@
+create role anon;
+create role authenticated;
+create role service_role;
+create table tbstudio(id uuid primary key);
+create table tbutenti(id uuid primary key,studio_id uuid,attivo boolean,amministratore_sistema_generale boolean,tipo_rapporto text,settore text);
+create table tbdipendenti(utente_id uuid,studio_id uuid,attivo boolean,data_assunzione date,data_cessazione date);
+create table tbfestivita(data_festivita date,tipo text);
+create table tbpresenze_dipendenti(id uuid default gen_random_uuid() primary key, studio_id uuid not null,utente_id uuid not null,data_presenza date not null,codice_presenza text not null, note text,inserito_da uuid,updated_at timestamptz,generata_da_richiesta_ferie_permessi boolean,richiesta_ferie_permessi_id uuid,unique(utente_id,data_presenza));
+create table tbpresenze_smart_gruppi(id uuid primary key,studio_id uuid,attivo boolean,scelta_libera boolean,giorno_fisso int);
+create table tbpresenze_smart_gruppi_utenti(gruppo_id uuid,utente_id uuid,attivo boolean);
+create table tbpresenze_smart_calendario(studio_id uuid,utente_id uuid,data date,festivo boolean,presenza boolean,generato_auto boolean,nota text);
+create table tbconversazioni(id uuid primary key default gen_random_uuid(),studio_id uuid,tipo text,titolo text,creato_da uuid);
+create table tbconversazioni_utenti(conversazione_id uuid,utente_id uuid,primary key(conversazione_id,utente_id));
