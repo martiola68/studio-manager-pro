@@ -1,8 +1,8 @@
 name: SMP PWA cross-platform checks
 on:
   push:
-    branches: [smp-pwa-studio, smp-pwa-agenda]
-    paths: ['public/smp-app/**','src/app/api/mobile/pwa/**','src/app/api/mobile/v2/presenze/**','supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql','tests/smp-pwa-*','.github/workflows/smp-pwa-test.yml']
+    branches: [smp-pwa-studio, smp-pwa-agenda, smp-presenze-settore]
+    paths: ['public/smp-app/**','src/app/api/mobile/pwa/**','src/app/api/mobile/v2/presenze/**','supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql','tests/smp-pwa-*','supabase/migrations/20261224100000_smp_presenze_settore.sql','tests/smp-presenze-settore.sql','.github/workflows/smp-pwa-test.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,3 +45,7 @@ jobs:
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-test.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-pwa-persistence.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create table tbpresenze_codici(codice text,tipo text,attivo boolean)"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_smp_presenze_settore.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-mobile-presenze-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/smp-presenze-settore.sql
