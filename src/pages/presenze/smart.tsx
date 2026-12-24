@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 
 type Utente = {
@@ -100,6 +100,21 @@ async function presenceRequest(body?:Record<string,unknown>) {
   const result=await res.json();
   if(!res.ok) throw new Error(result.error||"Operazione non riuscita");
   return result;
+}
+
+function CardEspandibile({ titolo, riepilogo, children }: { titolo: string; riepilogo?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group border rounded-lg bg-white overflow-hidden">
+      <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
+        <span className="font-semibold">{titolo}</span>
+        <span className="flex min-w-0 items-center justify-end gap-3">
+          {riepilogo && <span className="text-sm text-gray-600 text-right break-words">{riepilogo}</span>}
+          <span aria-hidden="true" className="shrink-0 text-xs text-gray-600 transition-transform group-open:rotate-180">▼</span>
+        </span>
+      </summary>
+      <div className="border-t p-4 space-y-4">{children}</div>
+    </details>
+  );
 }
 
 export default function SmartWorkingPresenze() {
@@ -313,8 +328,12 @@ export default function SmartWorkingPresenze() {
     finally {setLoading(false);}
   }
 
+  const richiesteAperte = richieste.filter(r => r.stato === "aperta").length;
+  const richiesteRicevute = richieste.filter(r => r.stato === "aperta" && r.sostituto_id === profilo?.id).length;
+  const periodo = `${mesi.find(m => m.value === mese)?.label || ""} ${anno}`.trim();
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">Smart working - Presenze</h1>
         <p className="text-sm text-gray-600">
@@ -322,7 +341,7 @@ export default function SmartWorkingPresenze() {
         </p>
       </div>
 
-      <div className="border rounded-lg bg-white p-4 space-y-4">
+      <CardEspandibile titolo="Gruppo e periodo" riepilogo={<>{gruppoCorrente?.nome_gruppo || "Seleziona gruppo"} · {periodo}</>}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[260px]">
             <label className="block text-sm font-medium mb-1">Gruppo</label>
@@ -372,12 +391,11 @@ export default function SmartWorkingPresenze() {
             Presenze settimanali: <strong>{gruppoCorrente.presenze_settimanali}</strong>
           </div>
         )}
-      </div>
+      </CardEspandibile>
 
-      <div className="border rounded-lg bg-white p-4 space-y-4">
+      <CardEspandibile titolo="Cambio turno" riepilogo={profilo?.settore || undefined}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-semibold">Cambio turno</h2>
             <p className="text-sm text-gray-600">Scegli un collega dello stesso settore, anche di un altro gruppo. Solo il destinatario può accettare o rifiutare.</p>
           </div>
           <div className="text-sm text-right">{nomeUtente(utenteLoggato)}{profilo?.settore && <div className="text-gray-500">{profilo.settore}</div>}</div>
@@ -400,10 +418,18 @@ export default function SmartWorkingPresenze() {
             <p className="text-xs text-gray-600 lg:col-span-4">Se non indichi la seconda data, SMP propone il primo turno reciproco disponibile nella stessa settimana. Prima dell'accettazione non cambia alcuna presenza.</p>
           </div>
         ) : <p className="text-sm text-gray-600">Il cambio turno è riservato ai dipendenti con settore assegnato.</p>}
-        {erroreCambio && <p role="alert" className="text-red-700 text-sm">{erroreCambio}</p>}
-        {messaggioCambio && <p role="status" className="text-sm text-blue-700">{messaggioCambio}</p>}
-        {richieste.length>0 && <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Le mie richieste di cambio</h3>
+      </CardEspandibile>
+
+      {erroreCambio && <p role="alert" className="text-red-700 text-sm">{erroreCambio}</p>}
+      {messaggioCambio && <p role="status" className="text-sm text-blue-700">{messaggioCambio}</p>}
+
+      <CardEspandibile titolo="Le mie richieste di cambio" riepilogo={
+        <span className="inline-flex flex-wrap items-center justify-end gap-2">
+          {richiesteRicevute > 0 && <span className="font-semibold text-amber-800">{richiesteRicevute} da confermare</span>}
+          <span>{richiesteAperte} in attesa · {richieste.length} totali</span>
+        </span>
+      }>
+        {richieste.length > 0 ? <div className="space-y-2">
           {richieste.map(r=>{
             const ricevuta=r.sostituto_id===profilo?.id;
             return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
@@ -411,9 +437,10 @@ export default function SmartWorkingPresenze() {
               {r.stato==="aperta" && <div className="flex gap-2">{ricevuta?<><button disabled={loading} className="bg-green-700 text-white rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"accetta")}>Accetta</button><button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"rifiuta")}>Rifiuta</button></>:<button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"annulla")}>Annulla</button>}</div>}
             </div>;
           })}
-        </div>}
-      </div>
+        </div> : <p className="text-sm text-gray-500">Nessuna richiesta di cambio turno.</p>}
+      </CardEspandibile>
 
+      <CardEspandibile titolo="Calendario presenze" riepilogo={<>{periodo} · {utentiCalendario.length} nominativi</>}>
       {amministratoreSistema && (
         <div className="text-sm text-gray-600">
           <strong>Modifica manuale:</strong> clicca una casella lavorativa per inserire o rimuovere la presenza. Il cambio viene salvato automaticamente.
@@ -518,6 +545,7 @@ export default function SmartWorkingPresenze() {
           </tbody>
         </table>
       </div>
+      </CardEspandibile>
     </div>
   );
 }
