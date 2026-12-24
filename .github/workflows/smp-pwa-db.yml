@@ -2,7 +2,7 @@ name: Apply SMP presence rules
 on:
   push:
     branches: [main]
-    paths: ['supabase/migrations/20261224100000_smp_presenze_settore.sql']
+    paths: ['supabase/migrations/20261224103000_smp_cambio_date_disponibili.sql']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,5 +29,5 @@ jobs:
             if PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c 'select 1' >/dev/null 2>&1; then found=1; break; fi
           done
           [ "$found" = 1 ]
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_smp_presenze_settore.sql
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select 'public.smp_payroll_presenze_salva(uuid,uuid,jsonb)'::regprocedure, 'public.smp_turno_scambiabile(uuid,uuid,date)'::regprocedure;"
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224103000_smp_cambio_date_disponibili.sql
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select 'public.smp_mobile_cambio_date(uuid,uuid,uuid)'::regprocedure;"

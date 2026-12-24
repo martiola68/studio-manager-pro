@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 
 type Utente = {
@@ -38,6 +38,7 @@ type RigaCalendario = {
 type CambioPerson = { id: string; nome?: string|null; cognome?: string|null; settore?: string|null; tipo_rapporto?: string|null };
 type RichiestaCambio = { id:string; richiedente_id:string; sostituto_id:string; data_richiedente:string; data_sostituto:string; stato:string };
 type CambioState = { colleague:string; date:string; other_date:string };
+type CambioOption = { date:string; other_dates:string[] };
 
 const giorni = [
   { value: 1, label: "Lunedì" },
@@ -74,6 +75,11 @@ function formatDateIT(value?: string | null) {
   return `${d}/${m}/${y}`;
 }
 
+function dataTurno(value: string) {
+  const giorno = new Date(value + "T12:00:00Z").getUTCDay();
+  return `${giornoLabel(giorno)} ${formatDateIT(value)}`.trim();
+}
+
 function giornoLabel(n?: number | null) {
   return giorni.find((g) => g.value === n)?.label || "";
 }
@@ -89,10 +95,11 @@ function resetCambio(): CambioState {
   return { colleague:"",date:"",other_date:"" };
 }
 
-async function presenceRequest(body?:Record<string,unknown>) {
+async function presenceRequest(body?:Record<string,unknown>, params?:Record<string,string>) {
   const {data:{session}}=await getSupabaseClient().auth.getSession();
   if(!session?.access_token) throw new Error("Sessione scaduta. Accedere nuovamente.");
-  const res=await fetch("/api/mobile/v2/presenze",{
+  const url="/api/mobile/v2/presenze"+(params?"?"+new URLSearchParams(params).toString():"");
+  const res=await fetch(url,{
     method:body?"POST":"GET",
     headers:{Authorization:`Bearer ${session.access_token}`,"Content-Type":"application/json"},
     ...(body?{body:JSON.stringify(body)}:{cache:"no-store" as const})
@@ -100,6 +107,21 @@ async function presenceRequest(body?:Record<string,unknown>) {
   const result=await res.json();
   if(!res.ok) throw new Error(result.error||"Operazione non riuscita");
   return result;
+}
+
+function CardEspandibile({ titolo, riepilogo, children }: { titolo: string; riepilogo?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group border rounded-lg bg-white overflow-hidden">
+      <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
+        <span className="font-semibold">{titolo}</span>
+        <span className="flex min-w-0 items-center justify-end gap-3">
+          {riepilogo && <span className="text-sm text-gray-600 text-right break-words">{riepilogo}</span>}
+          <span aria-hidden="true" className="shrink-0 text-xs text-gray-600 transition-transform group-open:rotate-180">▼</span>
+        </span>
+      </summary>
+      <div className="border-t p-4 space-y-4">{children}</div>
+    </details>
+  );
 }
 
 export default function SmartWorkingPresenze() {
@@ -117,6 +139,11 @@ export default function SmartWorkingPresenze() {
   const [messaggioCambio,setMessaggioCambio] = useState("");
   const [erroreCambio,setErroreCambio] = useState("");
   const [cambio, setCambio] = useState<CambioState>(resetCambio());
+  const [disponibilita, setDisponibilita] = useState<CambioOption[]>([]);
+  const [caricamentoDate, setCaricamentoDate] = useState(false);
+  const [erroreDate, setErroreDate] = useState("");
+  const [versioneDate, setVersioneDate] = useState(0);
+  const [collegaCaricato, setCollegaCaricato] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingPage, setLoadingPage] = useState(true);
   const modificheInCorsoRef = useRef(new Set<string>());
@@ -214,6 +241,30 @@ export default function SmartWorkingPresenze() {
     return ()=>clearInterval(timer);
   },[loadRichieste]);
 
+  useEffect(() => {
+    const collega=cambio.colleague;
+    let attivo=true;
+    setErroreDate("");
+    setCollegaCaricato("");
+    setDisponibilita([]);
+    if(!collega){setCaricamentoDate(false);return;}
+    setCaricamentoDate(true);
+    presenceRequest(undefined,{swap_colleague:collega}).then(result=>{
+      if(!attivo)return;
+      const options: CambioOption[]=Array.isArray(result.options)?result.options:[];
+      setDisponibilita(options);
+      setCollegaCaricato(collega);
+      setCambio(prev=>{
+        if(prev.colleague!==collega)return prev;
+        const scelta=options.find(o=>o.date===prev.date);
+        return {...prev,date:scelta?prev.date:"",other_date:scelta?.other_dates.includes(prev.other_date)?prev.other_date:""};
+      });
+    }).catch(e=>{
+      if(attivo)setErroreDate(e instanceof Error?e.message:"Impossibile caricare le date disponibili");
+    }).finally(()=>{if(attivo)setCaricamentoDate(false);});
+    return ()=>{attivo=false;};
+  },[cambio.colleague,versioneDate]);
+
   const gruppoCorrente = useMemo(() => {
     return gruppi.find((g) => g.id === gruppoSelezionato) || null;
   }, [gruppi, gruppoSelezionato]);
@@ -244,7 +295,10 @@ export default function SmartWorkingPresenze() {
   const colleghi=persone.filter(u=>u.id!==profilo?.id && u.tipo_rapporto==="Dipendente" && Boolean(u.settore) && u.settore===profilo?.settore);
   const puoRichiedereCambio=profilo?.tipo_rapporto==="Dipendente" && Boolean(profilo.settore);
   const nomePersona=(id:string)=>nomeUtente(persone.find(u=>u.id===id))||"Collega";
-  const domani=toISODate(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1));
+  const datePronte=Boolean(cambio.colleague&&collegaCaricato===cambio.colleague&&!caricamentoDate&&!erroreDate);
+  const dataScelta=datePronte?disponibilita.find(o=>o.date===cambio.date):undefined;
+  const dateReciproche=dataScelta?.other_dates||[];
+  const aggiornaDisponibilita=()=>{setCollegaCaricato("");setVersioneDate(v=>v+1);};
 
   async function modificaPresenza(riga: RigaCalendario) {
     if (!amministratoreSistema || riga.festivo ||
@@ -283,6 +337,7 @@ export default function SmartWorkingPresenze() {
       setCalendario(prev => prev.map(item => item.id === riga.id
         ? { ...item, presenza: result.riga.presenza, nota: result.riga.nota }
         : item));
+      aggiornaDisponibilita();
     } catch (error) {
       setErroreManuale(error instanceof Error ? error.message : "Impossibile modificare la presenza.");
     } finally {
@@ -292,14 +347,14 @@ export default function SmartWorkingPresenze() {
   }
 
   async function richiediCambioTurno() {
-    if (!puoRichiedereCambio || !cambio.colleague || !cambio.date || loading) return;
+    if (!puoRichiedereCambio || !dataScelta || (cambio.other_date&&!dateReciproche.includes(cambio.other_date)) || loading) return;
     setLoading(true);setErroreCambio("");setMessaggioCambio("");
     try {
       const result=await presenceRequest({action:"richiedi",...cambio});
       setCambio(resetCambio());
       setMessaggioCambio(result.email_sent===false?"Richiesta registrata; email non inviata. Il sostituto può rispondere da SMP.":"Richiesta inviata esclusivamente al sostituto selezionato.");
       await loadRichieste();
-    } catch(e) {setErroreCambio(e instanceof Error?e.message:"Richiesta non riuscita");}
+    } catch(e) {setErroreCambio(e instanceof Error?e.message:"Richiesta non riuscita");aggiornaDisponibilita();}
     finally {setLoading(false);}
   }
   async function rispondiCambio(id:string,action:"accetta"|"rifiuta"|"annulla") {
@@ -309,12 +364,17 @@ export default function SmartWorkingPresenze() {
       await presenceRequest({action,id});
       setMessaggioCambio(action==="accetta"?"Cambio accettato: i due turni sono stati aggiornati.":action==="rifiuta"?"Richiesta rifiutata.":"Richiesta annullata.");
       await Promise.all([loadRichieste(),loadCalendario()]);
+      aggiornaDisponibilita();
     } catch(e) {setErroreCambio(e instanceof Error?e.message:"Operazione non riuscita");}
     finally {setLoading(false);}
   }
 
+  const richiesteAperte = richieste.filter(r => r.stato === "aperta").length;
+  const richiesteRicevute = richieste.filter(r => r.stato === "aperta" && r.sostituto_id === profilo?.id).length;
+  const periodo = `${mesi.find(m => m.value === mese)?.label || ""} ${anno}`.trim();
+
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-4">
       <div>
         <h1 className="text-2xl font-bold">Smart working - Presenze</h1>
         <p className="text-sm text-gray-600">
@@ -322,7 +382,7 @@ export default function SmartWorkingPresenze() {
         </p>
       </div>
 
-      <div className="border rounded-lg bg-white p-4 space-y-4">
+      <CardEspandibile titolo="Gruppo e periodo" riepilogo={<>{gruppoCorrente?.nome_gruppo || "Seleziona gruppo"} · {periodo}</>}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[260px]">
             <label className="block text-sm font-medium mb-1">Gruppo</label>
@@ -372,12 +432,11 @@ export default function SmartWorkingPresenze() {
             Presenze settimanali: <strong>{gruppoCorrente.presenze_settimanali}</strong>
           </div>
         )}
-      </div>
+      </CardEspandibile>
 
-      <div className="border rounded-lg bg-white p-4 space-y-4">
+      <CardEspandibile titolo="Cambio turno" riepilogo={profilo?.settore || undefined}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-semibold">Cambio turno</h2>
             <p className="text-sm text-gray-600">Scegli un collega dello stesso settore, anche di un altro gruppo. Solo il destinatario può accettare o rifiutare.</p>
           </div>
           <div className="text-sm text-right">{nomeUtente(utenteLoggato)}{profilo?.settore && <div className="text-gray-500">{profilo.settore}</div>}</div>
@@ -385,25 +444,45 @@ export default function SmartWorkingPresenze() {
         {puoRichiedereCambio ? (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-end">
             <label className="block text-sm">Sostituto
-              <select className="border p-2 rounded w-full mt-1" value={cambio.colleague} onChange={e=>setCambio({...cambio,colleague:e.target.value})}>
+              <select className="border p-2 rounded w-full mt-1" value={cambio.colleague} disabled={loading} onChange={e=>{setCollegaCaricato("");setCambio({colleague:e.target.value,date:"",other_date:""});}}>
                 <option value="">Seleziona collega</option>
                 {colleghi.map(u=><option key={u.id} value={u.id}>{nomeUtente(u)}</option>)}
               </select>
             </label>
             <label className="block text-sm">Giorno da cambiare
-              <input className="border p-2 rounded w-full mt-1" type="date" min={domani} value={cambio.date} onChange={e=>setCambio({...cambio,date:e.target.value,other_date:""})}/>
+              <select className="border p-2 rounded w-full mt-1" value={cambio.date} disabled={loading||!datePronte||!disponibilita.length} onChange={e=>setCambio({...cambio,date:e.target.value,other_date:""})}>
+                <option value="">{!cambio.colleague?"Seleziona prima il sostituto":caricamentoDate?"Caricamento date…":erroreDate?"Date non disponibili":!disponibilita.length?"Nessun cambio disponibile":"Seleziona giorno"}</option>
+                {datePronte&&disponibilita.map(o=><option key={o.date} value={o.date}>{dataTurno(o.date)}</option>)}
+              </select>
+              <span className="block text-xs text-gray-500 mt-1">Tu in ufficio · collega in smart working</span>
             </label>
-            <label className="block text-sm">Turno reciproco (facoltativo)
-              <input className="border p-2 rounded w-full mt-1" type="date" min={domani} value={cambio.other_date} onChange={e=>setCambio({...cambio,other_date:e.target.value})}/>
+            <label className="block text-sm">Turno reciproco
+              <select className="border p-2 rounded w-full mt-1" value={cambio.other_date} disabled={loading||!dateReciproche.length} onChange={e=>setCambio({...cambio,other_date:e.target.value})}>
+                <option value="">{dateReciproche.length?`Automatico · ${dataTurno(dateReciproche[0])}`:"Seleziona prima il giorno"}</option>
+                {dateReciproche.map(d=><option key={d} value={d}>{dataTurno(d)}</option>)}
+              </select>
+              <span className="block text-xs text-gray-500 mt-1">Collega in ufficio · tu in smart working</span>
             </label>
-            <button type="button" className="bg-blue-700 text-white rounded px-4 py-2 disabled:opacity-50" onClick={()=>void richiediCambioTurno()} disabled={loading||!cambio.colleague||!cambio.date}>Invia richiesta</button>
-            <p className="text-xs text-gray-600 lg:col-span-4">Se non indichi la seconda data, SMP propone il primo turno reciproco disponibile nella stessa settimana. Prima dell'accettazione non cambia alcuna presenza.</p>
+            <button type="button" className="bg-blue-700 text-white rounded px-4 py-2 disabled:opacity-50" onClick={()=>void richiediCambioTurno()} disabled={loading||!dataScelta}>Invia richiesta</button>
+            {cambio.colleague && <div className="flex flex-wrap gap-2 items-center lg:col-span-4 text-sm">
+              <span role="status" className={erroreDate?"text-red-700":"text-gray-600"}>{caricamentoDate?"Verifica dei turni in corso…":erroreDate|| (datePronte?(disponibilita.length?`${disponibilita.length} giornate compatibili`:"Nessun turno complementare disponibile nella stessa settimana."): "Verifica delle date…")}</span>
+              <button type="button" onClick={aggiornaDisponibilita} disabled={caricamentoDate||loading} className="text-blue-700 underline disabled:opacity-50">Aggiorna date</button>
+            </div>}
+            <p className="text-xs text-gray-600 lg:col-span-4">Sono mostrati solo i turni compatibili dei due dipendenti, nella stessa settimana. In automatico viene scelto il primo turno reciproco disponibile. Le presenze cambiano solo dopo l'accettazione.</p>
           </div>
         ) : <p className="text-sm text-gray-600">Il cambio turno è riservato ai dipendenti con settore assegnato.</p>}
-        {erroreCambio && <p role="alert" className="text-red-700 text-sm">{erroreCambio}</p>}
-        {messaggioCambio && <p role="status" className="text-sm text-blue-700">{messaggioCambio}</p>}
-        {richieste.length>0 && <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Le mie richieste di cambio</h3>
+      </CardEspandibile>
+
+      {erroreCambio && <p role="alert" className="text-red-700 text-sm">{erroreCambio}</p>}
+      {messaggioCambio && <p role="status" className="text-sm text-blue-700">{messaggioCambio}</p>}
+
+      <CardEspandibile titolo="Le mie richieste di cambio" riepilogo={
+        <span className="inline-flex flex-wrap items-center justify-end gap-2">
+          {richiesteRicevute > 0 && <span className="font-semibold text-amber-800">{richiesteRicevute} da confermare</span>}
+          <span>{richiesteAperte} in attesa · {richieste.length} totali</span>
+        </span>
+      }>
+        {richieste.length > 0 ? <div className="space-y-2">
           {richieste.map(r=>{
             const ricevuta=r.sostituto_id===profilo?.id;
             return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
@@ -411,9 +490,10 @@ export default function SmartWorkingPresenze() {
               {r.stato==="aperta" && <div className="flex gap-2">{ricevuta?<><button disabled={loading} className="bg-green-700 text-white rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"accetta")}>Accetta</button><button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"rifiuta")}>Rifiuta</button></>:<button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"annulla")}>Annulla</button>}</div>}
             </div>;
           })}
-        </div>}
-      </div>
+        </div> : <p className="text-sm text-gray-500">Nessuna richiesta di cambio turno.</p>}
+      </CardEspandibile>
 
+      <CardEspandibile titolo="Calendario presenze" riepilogo={<>{periodo} · {utentiCalendario.length} nominativi</>}>
       {amministratoreSistema && (
         <div className="text-sm text-gray-600">
           <strong>Modifica manuale:</strong> clicca una casella lavorativa per inserire o rimuovere la presenza. Il cambio viene salvato automaticamente.
@@ -518,6 +598,7 @@ export default function SmartWorkingPresenze() {
           </tbody>
         </table>
       </div>
+      </CardEspandibile>
     </div>
   );
 }

@@ -19,7 +19,15 @@ export const dynamic="force-dynamic";
 export async function GET(request:Request){
  try{
   const {profile:p}=await mobileActor(request);
-  const date=new URL(request.url).searchParams.get("date")||romeToday();
+  const params=new URL(request.url).searchParams;
+  if(params.has("swap_colleague")){
+   const colleague=params.get("swap_colleague");
+   if(!uuid(colleague))throw problem("Sostituto non valido");
+   const {data,error}=await db.rpc("smp_mobile_cambio_date",{p_studio:p.studio_id,p_actor:p.id,p_collega:colleague});
+   if(error)throw error;
+   return Response.json({success:true,options:(data||[]).map((r:{data_richiedente:string;date_reciproche:string[]})=>({date:r.data_richiedente,other_dates:r.date_reciproche}))},{headers:{"Cache-Control":"no-store"}});
+  }
+  const date=params.get("date")||romeToday();
   if(!dateKey(date))throw problem("Data non valida");
   const [users,rows,smart,holiday,swaps,employees]=await Promise.all([
    db.from("tbutenti").select("id,nome,cognome,settore,tipo_rapporto").eq("studio_id",p.studio_id).eq("attivo",true).order("cognome"),

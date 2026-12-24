@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 root=os.path.abspath('public'); os.chdir(root)
 profile={'id':'me','nome':'Mario','cognome':'Test','email':'mario@example.test','tipo_rapporto':'Dipendente','settore':'Fiscale','admin':True}
 people=[{'id':'me','nome':'Mario','cognome':'Test','tipo_rapporto':'Dipendente','settore':'Fiscale'},{'id':'a','nome':'Laura','cognome':'Bianchi','tipo_rapporto':'Dipendente','settore':'Fiscale'},{'id':'b','nome':'Giuseppe','cognome':'Rossi','tipo_rapporto':'Collaboratore','settore':'Lavoro'},{'id':'c','nome':'Anna','cognome':'Verdi','tipo_rapporto':'Praticante','settore':'Consulenza'},{'id':'d','nome':'Marco','cognome':'Neri','tipo_rapporto':'Professionista','settore':'Consulenza'}]
-codes={'a':'Pp','b':'Ps'}; reject=False; phantom=False; saved=[]; conversations=[]; messages=[]; agenda_reads=[]; install_requests=[]; install_reject=False
+codes={'a':'Pp','b':'Ps'}; reject=False; phantom=False; saved=[]; conversations=[]; messages=[]; agenda_reads=[]; install_requests=[]; install_reject=False; swap_reads=[]; swap_requests=[]
 class H(SimpleHTTPRequestHandler):
  def log_message(self,*a):pass
  def answer(self,obj,status=200): self.send_response(status);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(obj).encode())
@@ -13,6 +13,8 @@ class H(SimpleHTTPRequestHandler):
   p=urlparse(self.path);q=parse_qs(p.query);s=q.get('section',[''])[0]
   if p.path!='/api/mobile/pwa':return super().do_GET()
   if s=='session':return self.answer({'success':True,'profile':profile})
+  if s=='presenze' and 'swap_colleague' in q:
+   swap_reads.append(q['swap_colleague'][0]);return self.answer({'success':True,'options':[{'date':'2027-01-04','other_dates':['2027-01-05','2027-01-07']},{'date':'2027-01-11','other_dates':['2027-01-12']}]})
   if s=='presenze':return self.answer({'success':True,'current':profile,'date':q.get('date',['2026-12-23'])[0],'non_working':False,'people':[dict(x,code=codes.get(x['id'],''),confirmed=x['id'] in codes,expected=codes.get(x['id'],''),editable=True,locked=False) for x in people],'swaps':[]})
   if s=='agenda':
    day=q.get('from',['2026-12-22'])[0];agenda_reads.append(day)
@@ -27,6 +29,8 @@ class H(SimpleHTTPRequestHandler):
    if codes.get(b['target'],'')!=b['expected']:return self.answer({'success':False,'error':'Conflict'},409)
    if not phantom:codes[b['target']]=b['code']
    return self.answer({'success':True,'code':b['code'],'verified':True})
+  if s=='presenze' and b['action']=='richiedi':
+   swap_requests.append(b);return self.answer({'success':True,'email_sent':True})
   if s=='install-link':
    install_requests.append(b)
    if install_reject:return self.answer({'success':False,'error':'Invio non riuscito.'},502)
@@ -46,6 +50,12 @@ with sync_playwright() as pw:
  page.reload();page.get_by_role('heading',name='Smart working').wait_for();assert page.locator('.hero .hero-status').get_by_text('Confermata',exact=True).is_visible();page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('button',name='In ufficio Presenza fisica in studio').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_text('Presenza salvata e verificata.').wait_for();assert codes['me']=='Pp' and saved[-1]['expected']=='Ps'
  reject=True;page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('button',name='Smart working Lavoro da remoto').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_role('alert').get_by_text('Presenza cambiata: aggiorna la schermata').wait_for();assert codes['me']=='Pp';assert page.get_by_role('dialog').is_visible();page.get_by_role('button',name='Annulla',exact=True).click();reject=False
  phantom=True;page.get_by_role('button',name='Modifica presenza di Mario Test').click();page.get_by_role('dialog').get_by_role('button',name='Smart working Lavoro da remoto').click();page.get_by_role('button',name='Salva presenza').click();page.get_by_role('alert').get_by_text('Il valore non risulta registrato.').wait_for();assert codes['me']=='Pp';page.get_by_role('button',name='Annulla',exact=True).click();phantom=False
+ page.locator('[data-action="new-swap"]').first.click();assert page.locator('#swap-date').is_disabled();assert page.locator('#swap-other-date').is_disabled()
+ page.locator('#swap-colleague').select_option('a');page.get_by_text('2 giornate compatibili',exact=True).wait_for();assert swap_reads[-1]=='a'
+ assert page.locator('#swap-date option').evaluate_all("(els)=>els.map(e=>e.value)")==['','2027-01-04','2027-01-11']
+ page.locator('#swap-date').select_option('2027-01-04');assert page.locator('#swap-other-date option').evaluate_all("(els)=>els.map(e=>e.value)")==['','2027-01-05','2027-01-07']
+ page.locator('#swap-other-date').select_option('2027-01-07');page.locator('#swap-date').select_option('2027-01-11');assert page.locator('#swap-other-date').input_value()=='';assert page.locator('#swap-other-date option').evaluate_all("(els)=>els.map(e=>e.value)")==['','2027-01-12']
+ page.locator('#swap-other-date').select_option('2027-01-12');page.get_by_role('dialog').get_by_role('button',name='Invia richiesta').click();page.get_by_text('Richiesta inviata esclusivamente al collega selezionato.').wait_for();assert swap_requests[-1]=={'action':'richiedi','colleague':'a','date':'2027-01-11','other_date':'2027-01-12'}
  page.get_by_role('button',name='Fiscale 2 persone').click();assert page.locator('#people-list .person-row').count()==2;page.get_by_role('button',name='Tutti',exact=True).click();page.locator('#role-filter').select_option('Collaboratore');assert page.locator('#people-list .person-row').count()==1;page.get_by_role('navigation',name='Menu mobile').get_by_role('button',name='Messaggi').click();page.get_by_text('Non ci sono conversazioni.').wait_for();page.get_by_role('button',name='Nuovo',exact=True).click();page.get_by_role('dialog').get_by_role('button',name='Laura Bianchi Fiscale').click();page.get_by_role('textbox',name='Scrivi un messaggio').fill('Messaggio di prova');page.get_by_role('button',name='Invia messaggio').click();page.locator('.message.mine').get_by_text('Messaggio di prova').wait_for();assert messages[0]['testo']=='Messaggio di prova';page.screenshot(path='/tmp/smp-chat-'+os.getenv('SMP_BROWSER','chromium')+'.png')
  page.get_by_role('navigation',name='Menu mobile').get_by_role('button',name='Agenda').click();page.locator('#module-list .agenda-owner').get_by_text('Laura Bianchi',exact=True).wait_for();assert page.locator('#module-list .agenda-owner').get_by_text('Giuseppe Rossi',exact=True).is_visible()
  page.locator('#module-list .entry').filter(has_text='Laura Bianchi').click();page.get_by_role('dialog').get_by_text('Laura Bianchi',exact=True).wait_for();page.get_by_role('button',name='Chiudi',exact=True).click()
