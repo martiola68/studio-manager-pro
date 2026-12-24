@@ -14,6 +14,7 @@ type Utente = {
   email: string | null;
   tipo_rapporto: string | null;
   responsabile_paghe: boolean | null;
+  amministratore_sistema_generale?: boolean | null;
   attivo: boolean | null;
 };
 
@@ -302,7 +303,7 @@ function getTodayKey() {
 
 function getMaxEditableDateKey() {
   const maxDate = new Date();
-  maxDate.setDate(maxDate.getDate() + 1);
+  maxDate.setDate(maxDate.getDate() + 7);
   return toDateKey(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate());
 }
 
@@ -557,7 +558,7 @@ const days = useMemo<DayInfo[]>(() => {
 
       const userQuery = supabase
         .from('tbutenti')
-        .select('id, studio_id, nome, cognome, email, tipo_rapporto, responsabile_paghe, attivo')
+        .select('id, studio_id, nome, cognome, email, tipo_rapporto, responsabile_paghe, amministratore_sistema_generale, attivo')
         .eq('email', email)
         .eq('attivo', true)
         .single();
@@ -821,7 +822,7 @@ presenzePerRiepilogo.forEach((presence: Presenza) => {
   }, [loadData]);
 
 const canEditEmployee = (utenteId: string) => {
-  return currentUser?.id === utenteId;
+  return currentUser?.id === utenteId || currentUser?.amministratore_sistema_generale === true;
 };
 
   const handleChange = (utenteId: string, date: string, code: string) => {
@@ -934,7 +935,7 @@ const validateRequiredWorkdays = () => {
   const todayKey = getTodayKey();
 
   const editableDipendenti = dipendenti.filter((dipendente) =>
-    canEditEmployee(dipendente.utente_id),
+    currentUser?.id === dipendente.utente_id,
   );
 
   const getFridayOfWeek = (date: Date) => {
@@ -992,10 +993,29 @@ const validateRequiredWorkdays = () => {
     setSuccess(null);
 
     try {
-      validateRequiredWorkdays();
 
+      // Invia soltanto le modifiche esplicite; i weekend automatici del titolare
+      // mantengono il comportamento preesistente. Nessun record protetto è riscritto.
+      const changes: { target: string; day: string; before: string; after: string }[] = [];
+      const maxEditableDateKey = getMaxEditableDateKey();
+      for (const employee of dipendenti.filter(item => canEditEmployee(item.utente_id))) {
+        for (const day of days) {
+          const key = `${employee.utente_id}|${day.date}`;
+          if (day.date > maxEditableDateKey || lockedCells[key]) continue;
+          if (employee.data_assunzione && day.date < employee.data_assunzione) continue;
+          if (employee.data_cessazione && day.date > employee.data_cessazione) continue;
+          if ((day.isWeekend || day.isHoliday) && (employee.utente_id !== currentUser.id || day.date > getTodayKey())) continue;
+          const before = persistedValues[key] || '';
+          const after = getCode(employee.utente_id, day) || '';
+          if (before !== after) changes.push({ target: employee.utente_id, day: day.date, before, after });
+        }
+      }
+      if (!changes.length) {
+        setSuccess('Nessuna modifica da salvare.');
+        return;
+      }
       const overLimitEmployee = dipendenti.find((dipendente) => {
-        if (!canEditEmployee(dipendente.utente_id)) return false;
+        if (!changes.some(change => change.target === dipendente.utente_id)) return false;
         const summary = getSummaryForEmployee(dipendente.utente_id);
 
         return summary.permessi104Ore > 24;
@@ -1010,118 +1030,22 @@ const validateRequiredWorkdays = () => {
         );
       }
 
-      // Scrive solo le differenze, mai le righe generate da richieste approvate.
-      const employee = dipendenti.find((dipendente) => canEditEmployee(dipendente.utente_id));
-      if (!employee) return;
-      const changes: { date: string; before: string; after: string }[] = [];
-      const maxEditableDateKey = getMaxEditableDateKey();
-      for (const day of days) {
-        const key = `${employee.utente_id}|${day.date}`;
-        if (day.date > maxEditableDateKey || lockedCells[key]) continue;
-        if (employee.data_assunzione && day.date < employee.data_assunzione) continue;
-        if (employee.data_cessazione && day.date > employee.data_cessazione) continue;
-        const before = persistedValues[key] || '';
-        const after = getCode(employee.utente_id, day) || '';
-        if (before !== after) changes.push({ date: day.date, before, after });
+      // Le correzioni retroattive non devono essere bloccate da altre date non compilate.
+      if (changes.some(change => change.target === currentUser.id && change.day >= getTodayKey() && change.after !== 'N')) {
+        validateRequiredWorkdays();
       }
-      if (!changes.length) {
-        setSuccess('Nessuna modifica da salvare.');
-        return;
-      }
-
-      const scope = () => supabase.from('tbpresenze_dipendenti');
-      const readBack = async () => {
-        const { data, error: readError } = await scope()
-          .select('data_presenza,codice_presenza,richiesta_ferie_permessi_id,generata_da_richiesta_ferie_permessi')
-          .eq('studio_id', currentUser.studio_id)
-          .eq('utente_id', employee.utente_id)
-          .gte('data_presenza', startDate)
-          .lte('data_presenza', endDate);
-        if (readError) throw readError;
-        return new Map<string, Presenza>(
-          ((data ?? []) as Presenza[]).map((row) => [row.data_presenza, row]),
-        );
-      };
-
-      // Protegge da modifiche concorrenti e richieste approvate nel frattempo.
-      const existing = await readBack();
-      for (const change of changes) {
-        const row = existing.get(change.date);
-        if (row?.generata_da_richiesta_ferie_permessi || row?.richiesta_ferie_permessi_id ||
-            (row?.codice_presenza || '') !== change.before) {
-          throw new Error(`La presenza del ${change.date} è stata modificata nel frattempo. Premi Aggiorna prima di riprovare.`);
-        }
-      }
-
-      const timestamp = new Date().toISOString();
-      let writeError: unknown = null;
-      try {
-        const inserts = changes.filter((change) => !change.before && change.after);
-        if (inserts.length) {
-          const { data, error: insertError } = await scope()
-            .insert(inserts.map((change) => ({
-              studio_id: currentUser.studio_id,
-              utente_id: employee.utente_id,
-              data_presenza: change.date,
-              codice_presenza: change.after,
-              inserito_da: currentUser.id,
-              updated_at: timestamp,
-            })))
-            .select('data_presenza,codice_presenza');
-          if (insertError) throw insertError;
-          if (!data || data.length !== inserts.length) {
-            throw new Error('Il database non ha confermato tutte le nuove presenze.');
-          }
-        }
-
-        for (const change of changes.filter((item) => item.before)) {
-          const mutation = change.after
-            ? scope().update({
-                codice_presenza: change.after,
-                inserito_da: currentUser.id,
-                updated_at: timestamp,
-              })
-            : scope().delete();
-          const { data, error: mutationError } = await mutation
-            .eq('studio_id', currentUser.studio_id)
-            .eq('utente_id', employee.utente_id)
-            .eq('data_presenza', change.date)
-            .eq('codice_presenza', change.before)
-            // I record legacy possono avere il flag NULL, non soltanto false.
-            .or('generata_da_richiesta_ferie_permessi.is.null,generata_da_richiesta_ferie_permessi.eq.false')
-            .is('richiesta_ferie_permessi_id', null)
-            .select('data_presenza,codice_presenza');
-          if (mutationError) throw mutationError;
-          if (!data || data.length !== 1) {
-            throw new Error(`Il database non ha confermato la modifica del ${change.date}. Verifica i permessi o aggiorna il mese.`);
-          }
-        }
-      } catch (err) {
-        writeError = err;
-      }
-
-      // Rilettura reale del mese: conferma solo i valori effettivamente persistiti.
-      const actual = await readBack();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Sessione scaduta. Effettua nuovamente il login.');
+      const response = await fetch('/api/mobile/v2/presenze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action: 'payroll_save', changes }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.saved !== changes.length) throw new Error(result.error || 'Il database non ha confermato il salvataggio.');
       const confirmed: Record<string, string> = {};
-      const notSaved: string[] = [];
-      for (const change of changes) {
-        const code = actual.get(change.date)?.codice_presenza || '';
-        if (code === change.after) {
-          confirmed[`${employee.utente_id}|${change.date}`] = code;
-        } else {
-          notSaved.push(change.date);
-        }
-      }
-      setPersistedValues((previous) => ({ ...previous, ...confirmed }));
-
-      if (writeError || notSaved.length) {
-        const detail = writeError ? getPresenceErrorMessage(writeError) : '';
-        throw new Error(
-          [notSaved.length ? `Presenze non confermate: ${notSaved.join(', ')}.` : '',
-           detail, 'Le modifiche non confermate restano a video; verifica e riprova.']
-            .filter(Boolean).join(' '),
-        );
-      }
+      for (const change of changes) confirmed[`${change.target}|${change.day}`] = change.after;
+      setPersistedValues(previous => ({ ...previous, ...confirmed }));
 
       setSuccess('Presenze del mese salvate e verificate correttamente.');
     } catch (err) {
@@ -1754,7 +1678,7 @@ const isFutureDay = day.date > maxEditableDateKey;
                   }
                   title={
   isFutureDay
-    ? 'È possibile compilare le presenze fino al giorno successivo a quello corrente.'
+    ? 'È possibile compilare le presenze fino ai prossimi sette giorni.'
     : isLockedByRequest
       ? 'Presenza generata da richiesta ferie/permessi approvata. Usa Revoca.'
       : day.holidayDescription

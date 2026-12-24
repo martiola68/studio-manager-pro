@@ -35,23 +35,9 @@ type RigaCalendario = {
   utente?: Utente;
 };
 
-type RichiestaCambio = {
-  id: string;
-  gruppo_id: string;
-  richiedente_id: string;
-  data_richiedente: string;
-  sostituto_id?: string | null;
-  data_sostituto?: string | null;
-  stato: "aperta" | "accettata" | "annullata";
-  created_at?: string | null;
-  accettata_il?: string | null;
-  richiedente?: Utente | null;
-};
-
-type CambioState = {
-  richiedente_id: string;
-  data_richiedente: string;
-};
+type CambioPerson = { id: string; nome?: string|null; cognome?: string|null; settore?: string|null; tipo_rapporto?: string|null };
+type RichiestaCambio = { id:string; richiedente_id:string; sostituto_id:string; data_richiedente:string; data_sostituto:string; stato:string };
+type CambioState = { colleague:string; date:string; other_date:string };
 
 const giorni = [
   { value: 1, label: "Lunedì" },
@@ -99,30 +85,21 @@ function toISODate(date: Date) {
   return `${y}-${m}-${d}`;
 }
 
-function startOfISOWeek(value: string) {
-  const date = new Date(`${value}T12:00:00`);
-  const jsDay = date.getDay();
-  const isoDay = jsDay === 0 ? 7 : jsDay;
-  date.setDate(date.getDate() - isoDay + 1);
-  return date;
-}
-
-function getWeekRange(value: string) {
-  const start = startOfISOWeek(value);
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-
-  return {
-    start: toISODate(start),
-    end: toISODate(end),
-  };
-}
-
 function resetCambio(): CambioState {
-  return {
-    richiedente_id: "",
-    data_richiedente: "",
-  };
+  return { colleague:"",date:"",other_date:"" };
+}
+
+async function presenceRequest(body?:Record<string,unknown>) {
+  const {data:{session}}=await getSupabaseClient().auth.getSession();
+  if(!session?.access_token) throw new Error("Sessione scaduta. Accedere nuovamente.");
+  const res=await fetch("/api/mobile/v2/presenze",{
+    method:body?"POST":"GET",
+    headers:{Authorization:`Bearer ${session.access_token}`,"Content-Type":"application/json"},
+    ...(body?{body:JSON.stringify(body)}:{cache:"no-store" as const})
+  });
+  const result=await res.json();
+  if(!res.ok) throw new Error(result.error||"Operazione non riuscita");
+  return result;
 }
 
 export default function SmartWorkingPresenze() {
@@ -134,7 +111,11 @@ export default function SmartWorkingPresenze() {
   const [mese, setMese] = useState(now.getMonth() + 1);
   const [calendario, setCalendario] = useState<RigaCalendario[]>([]);
   const [utenteLoggato, setUtenteLoggato] = useState<Utente | null>(null);
-  const [richiestaAperta, setRichiestaAperta] = useState<RichiestaCambio | null>(null);
+  const [richieste, setRichieste] = useState<RichiestaCambio[]>([]);
+  const [persone, setPersone] = useState<CambioPerson[]>([]);
+  const [profilo, setProfilo] = useState<CambioPerson|null>(null);
+  const [messaggioCambio,setMessaggioCambio] = useState("");
+  const [erroreCambio,setErroreCambio] = useState("");
   const [cambio, setCambio] = useState<CambioState>(resetCambio());
   const [loading, setLoading] = useState(false);
   const [loadingPage, setLoadingPage] = useState(true);
@@ -199,24 +180,16 @@ export default function SmartWorkingPresenze() {
     setCalendario(Array.isArray(data) ? data : []);
   }, [gruppoSelezionato, anno, mese]);
 
-  const loadRichiestaAperta = useCallback(async () => {
-    if (!gruppoSelezionato) {
-      setRichiestaAperta(null);
-      return;
+  const loadRichieste = useCallback(async () => {
+    try {
+      const result=await presenceRequest();
+      setPersone(result.people||[]);
+      setRichieste(result.swaps||[]);
+      setProfilo(result.current||null);
+    } catch (e) {
+      setErroreCambio(e instanceof Error?e.message:"Impossibile caricare le richieste");
     }
-
-    const params = new URLSearchParams({ gruppo_id: gruppoSelezionato });
-    const res = await fetch(`/api/presenze/smart/richiesta-aperta?${params.toString()}`);
-    const data = await res.json();
-
-    if (!res.ok) {
-      console.error("Errore caricamento richiesta aperta", data);
-      setRichiestaAperta(null);
-      return;
-    }
-
-    setRichiestaAperta(data?.richiesta || data || null);
-  }, [gruppoSelezionato]);
+  }, []);
 
   useEffect(() => {
     async function init() {
@@ -233,10 +206,13 @@ export default function SmartWorkingPresenze() {
 
   useEffect(() => {
     loadCalendario();
-    loadRichiestaAperta();
-    setCambio(resetCambio());
     setErroreManuale("");
-  }, [loadCalendario, loadRichiestaAperta]);
+  }, [loadCalendario]);
+  useEffect(() => {
+    void loadRichieste();
+    const timer=setInterval(()=>{void loadRichieste()},60000);
+    return ()=>clearInterval(timer);
+  },[loadRichieste]);
 
   const gruppoCorrente = useMemo(() => {
     return gruppi.find((g) => g.id === gruppoSelezionato) || null;
@@ -254,11 +230,6 @@ export default function SmartWorkingPresenze() {
     );
   }, [calendario]);
 
-  const utenteLoggatoNelGruppo = useMemo(() => {
-    if (!utenteLoggato) return false;
-    return utentiCalendario.some((u) => u.id === utenteLoggato.id);
-  }, [utentiCalendario, utenteLoggato]);
-
   const giorniCalendario = useMemo(() => {
     const map = new Map<string, RigaCalendario[]>();
 
@@ -270,72 +241,10 @@ export default function SmartWorkingPresenze() {
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [calendario]);
 
-  const presenzeRichiedente = useMemo(() => {
-    return calendario
-      .filter(
-        (r) =>
-          r.utente_id === cambio.richiedente_id &&
-          r.presenza &&
-          r.giorno_settimana !== 2
-      )
-      .sort((a, b) => a.data.localeCompare(b.data));
-  }, [calendario, cambio.richiedente_id]);
-
-  const richiedenteRichiesta = useMemo(() => {
-    if (!richiestaAperta) return null;
-
-    return (
-      richiestaAperta.richiedente ||
-      utentiCalendario.find((u) => u.id === richiestaAperta.richiedente_id) ||
-      null
-    );
-  }, [richiestaAperta, utentiCalendario]);
-
-  const rigaRichiesta = useMemo(() => {
-    if (!richiestaAperta) return null;
-    return calendario.find(
-      (r) =>
-        r.utente_id === richiestaAperta.richiedente_id &&
-        r.data === richiestaAperta.data_richiedente
-    );
-  }, [calendario, richiestaAperta]);
-
-  const calcolaDataSostitutoProposta = useCallback(() => {
-    if (!richiestaAperta || !utenteLoggato) return "";
-    if (utenteLoggato.id === richiestaAperta.richiedente_id) return "";
-
-    const range = getWeekRange(richiestaAperta.data_richiedente);
-
-    const presenzeUtili = calendario
-      .filter(
-        (r) =>
-          r.utente_id === utenteLoggato.id &&
-          r.presenza &&
-          r.giorno_settimana !== 2 &&
-          r.data >= range.start &&
-          r.data <= range.end &&
-          r.data !== richiestaAperta.data_richiedente
-      )
-      .sort((a, b) => a.data.localeCompare(b.data));
-
-    return presenzeUtili[0]?.data || "";
-  }, [calendario, richiestaAperta, utenteLoggato]);
-
-  const dataSostitutoProposta = useMemo(() => {
-    return calcolaDataSostitutoProposta();
-  }, [calcolaDataSostitutoProposta]);
-
-  const puoRichiedereCambio = Boolean(
-    !richiestaAperta && utenteLoggato && utenteLoggatoNelGruppo
-  );
-
-  const confermaAbilitata = Boolean(
-    richiestaAperta &&
-      utenteLoggato &&
-      utenteLoggatoNelGruppo &&
-      utenteLoggato.id !== richiestaAperta.richiedente_id &&
-      dataSostitutoProposta
-  );
+  const colleghi=persone.filter(u=>u.id!==profilo?.id && u.tipo_rapporto==="Dipendente" && Boolean(u.settore) && u.settore===profilo?.settore);
+  const puoRichiedereCambio=profilo?.tipo_rapporto==="Dipendente" && Boolean(profilo.settore);
+  const nomePersona=(id:string)=>nomeUtente(persone.find(u=>u.id===id))||"Collega";
+  const domani=toISODate(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1));
 
   async function modificaPresenza(riga: RigaCalendario) {
     if (!amministratoreSistema || riga.festivo ||
@@ -383,83 +292,25 @@ export default function SmartWorkingPresenze() {
   }
 
   async function richiediCambioTurno() {
-    if (!gruppoSelezionato || !cambio.richiedente_id || !cambio.data_richiedente) {
-      alert("Seleziona dipendente richiedente e giorno da cambiare.");
-      return;
-    }
-
-    const riga = calendario.find(
-      (r) => r.utente_id === cambio.richiedente_id && r.data === cambio.data_richiedente
-    );
-
-    if (!riga?.presenza) {
-      alert("Il richiedente deve essere presente nel giorno selezionato.");
-      return;
-    }
-
-    if (riga.giorno_settimana === 2) {
-      alert("Il martedì fisso non può essere cambiato.");
-      return;
-    }
-
-    setLoading(true);
-
+    if (!puoRichiedereCambio || !cambio.colleague || !cambio.date || loading) return;
+    setLoading(true);setErroreCambio("");setMessaggioCambio("");
     try {
-      const res = await fetch("/api/presenze/smart/richiedi-cambio", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gruppo_id: gruppoSelezionato,
-          richiedente_id: cambio.richiedente_id,
-          data_richiedente: cambio.data_richiedente,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        alert(data.error || "Errore durante la richiesta di cambio turno.");
-        return;
-      }
-
+      const result=await presenceRequest({action:"richiedi",...cambio});
       setCambio(resetCambio());
-      await Promise.all([loadRichiestaAperta(), loadCalendario()]);
-    } finally {
-      setLoading(false);
-    }
+      setMessaggioCambio(result.email_sent===false?"Richiesta registrata; email non inviata. Il sostituto può rispondere da SMP.":"Richiesta inviata esclusivamente al sostituto selezionato.");
+      await loadRichieste();
+    } catch(e) {setErroreCambio(e instanceof Error?e.message:"Richiesta non riuscita");}
+    finally {setLoading(false);}
   }
-
-  async function confermaCambioTurno() {
-    if (!richiestaAperta || !utenteLoggato || !dataSostitutoProposta) {
-      alert("Non ci sono le condizioni per confermare il cambio turno.");
-      return;
-    }
-
-    setLoading(true);
-
+  async function rispondiCambio(id:string,action:"accetta"|"rifiuta"|"annulla") {
+    if(loading) return;
+    setLoading(true);setErroreCambio("");setMessaggioCambio("");
     try {
-      const res = await fetch("/api/presenze/smart/cambio-turno", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          richiesta_id: richiestaAperta.id,
-          sostituto_id: utenteLoggato.id,
-          data_sostituto: dataSostitutoProposta,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        alert(data.error || "Errore durante la conferma del cambio turno.");
-        return;
-      }
-
-      setCambio(resetCambio());
-      await Promise.all([loadRichiestaAperta(), loadCalendario()]);
-    } finally {
-      setLoading(false);
-    }
+      await presenceRequest({action,id});
+      setMessaggioCambio(action==="accetta"?"Cambio accettato: i due turni sono stati aggiornati.":action==="rifiuta"?"Richiesta rifiutata.":"Richiesta annullata.");
+      await Promise.all([loadRichieste(),loadCalendario()]);
+    } catch(e) {setErroreCambio(e instanceof Error?e.message:"Operazione non riuscita");}
+    finally {setLoading(false);}
   }
 
   return (
@@ -527,142 +378,40 @@ export default function SmartWorkingPresenze() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-semibold">Cambio turno</h2>
-            <p className="text-sm text-gray-600">
-              Il cambio passa da richiesta aperta e viene confermato da un altro membro del gruppo.
-            </p>
+            <p className="text-sm text-gray-600">Scegli un collega dello stesso settore, anche di un altro gruppo. Solo il destinatario può accettare o rifiutare.</p>
           </div>
-
-          {utenteLoggato && (
-            <div className="text-sm text-gray-600 text-right">
-              Utente loggato:
-              <div className="font-medium text-gray-900">{nomeUtente(utenteLoggato)}</div>
-            </div>
-          )}
+          <div className="text-sm text-right">{nomeUtente(utenteLoggato)}{profilo?.settore && <div className="text-gray-500">{profilo.settore}</div>}</div>
         </div>
-
-        {!richiestaAperta && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
-            <div>
-              <label className="block text-sm font-medium mb-1">Dipendente richiedente</label>
-              <select
-                className="border p-2 rounded w-full disabled:bg-gray-100 disabled:text-gray-500"
-                value={cambio.richiedente_id}
-                onChange={(e) =>
-                  setCambio({
-                    richiedente_id: e.target.value,
-                    data_richiedente: "",
-                  })
-                }
-                disabled={!puoRichiedereCambio}
-              >
-                <option value="">Seleziona</option>
-                {utentiCalendario.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {nomeUtente(u)}
-                  </option>
-                ))}
+        {puoRichiedereCambio ? (
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-end">
+            <label className="block text-sm">Sostituto
+              <select className="border p-2 rounded w-full mt-1" value={cambio.colleague} onChange={e=>setCambio({...cambio,colleague:e.target.value})}>
+                <option value="">Seleziona collega</option>
+                {colleghi.map(u=><option key={u.id} value={u.id}>{nomeUtente(u)}</option>)}
               </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1">Giorno da cambiare</label>
-              <select
-                className="border p-2 rounded w-full disabled:bg-gray-100 disabled:text-gray-500"
-                value={cambio.data_richiedente}
-                onChange={(e) => setCambio({ ...cambio, data_richiedente: e.target.value })}
-                disabled={!puoRichiedereCambio || !cambio.richiedente_id}
-              >
-                <option value="">Seleziona</option>
-                {presenzeRichiedente.map((r) => (
-                  <option key={r.id} value={r.data}>
-                    {formatDateIT(r.data)} - {giornoLabel(r.giorno_settimana)}
-                    {r.festivo ? " - festivo" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="button"
-              onClick={richiediCambioTurno}
-              disabled={loading || !puoRichiedereCambio || !gruppoSelezionato || !cambio.richiedente_id || !cambio.data_richiedente}
-              className="bg-black text-white px-4 py-2 rounded disabled:opacity-50"
-            >
-              Richiedi cambio
-            </button>
+            </label>
+            <label className="block text-sm">Giorno da cambiare
+              <input className="border p-2 rounded w-full mt-1" type="date" min={domani} value={cambio.date} onChange={e=>setCambio({...cambio,date:e.target.value,other_date:""})}/>
+            </label>
+            <label className="block text-sm">Turno reciproco (facoltativo)
+              <input className="border p-2 rounded w-full mt-1" type="date" min={domani} value={cambio.other_date} onChange={e=>setCambio({...cambio,other_date:e.target.value})}/>
+            </label>
+            <button type="button" className="bg-blue-700 text-white rounded px-4 py-2 disabled:opacity-50" onClick={()=>void richiediCambioTurno()} disabled={loading||!cambio.colleague||!cambio.date}>Invia richiesta</button>
+            <p className="text-xs text-gray-600 lg:col-span-4">Se non indichi la seconda data, SMP propone il primo turno reciproco disponibile nella stessa settimana. Prima dell'accettazione non cambia alcuna presenza.</p>
           </div>
-        )}
-
-        {!richiestaAperta && utenteLoggato && !utenteLoggatoNelGruppo && (
-          <div className="text-sm text-gray-600">
-            Non fai parte del gruppo selezionato: puoi consultare il calendario, ma non puoi richiedere cambi turno.
-          </div>
-        )}
-
-        {richiestaAperta && (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              È presente una richiesta aperta. Il primo membro del gruppo disponibile può confermarla.
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-5 gap-3 items-end">
-              <div>
-                <label className="block text-sm font-medium mb-1">Richiedente</label>
-                <input
-                  className="border p-2 rounded w-full bg-gray-100"
-                  value={nomeUtente(richiedenteRichiesta)}
-                  readOnly
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-1">Giorno richiesto</label>
-                <input
-                  className="border p-2 rounded w-full bg-gray-100"
-                  value={`${formatDateIT(richiestaAperta.data_richiedente)}${
-                    rigaRichiesta?.giorno_settimana
-                      ? ` - ${giornoLabel(rigaRichiesta.giorno_settimana)}`
-                      : ""
-                  }`}
-                  readOnly
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-1">Sostituto</label>
-                <input
-                  className="border p-2 rounded w-full bg-gray-100"
-                  value={utenteLoggato ? nomeUtente(utenteLoggato) : "Utente non riconosciuto"}
-                  readOnly
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-1">Giorno sostituto</label>
-                <input
-                  className="border p-2 rounded w-full bg-gray-100"
-                  value={dataSostitutoProposta ? formatDateIT(dataSostitutoProposta) : "Nessun giorno utile"}
-                  readOnly
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={confermaCambioTurno}
-                disabled={loading || !confermaAbilitata}
-                className="bg-green-700 text-white px-4 py-2 rounded disabled:opacity-50"
-              >
-                Conferma cambio
-              </button>
-            </div>
-
-            {!confermaAbilitata && (
-              <div className="text-sm text-gray-600">
-                Il cambio è confermabile solo da un membro del gruppo diverso dal richiedente e con una presenza utile nella stessa settimana, escluso il martedì.
-              </div>
-            )}
-          </div>
-        )}
+        ) : <p className="text-sm text-gray-600">Il cambio turno è riservato ai dipendenti con settore assegnato.</p>}
+        {erroreCambio && <p role="alert" className="text-red-700 text-sm">{erroreCambio}</p>}
+        {messaggioCambio && <p role="status" className="text-sm text-blue-700">{messaggioCambio}</p>}
+        {richieste.length>0 && <div className="space-y-2">
+          <h3 className="text-sm font-semibold">Le mie richieste di cambio</h3>
+          {richieste.map(r=>{
+            const ricevuta=r.sostituto_id===profilo?.id;
+            return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
+              <div><strong>{ricevuta?"Da":"A"} {nomePersona(ricevuta?r.richiedente_id:r.sostituto_id)}</strong><div>{formatDateIT(r.data_richiedente)} ↔ {formatDateIT(r.data_sostituto)} · {r.stato==="aperta"?"In attesa":r.stato}</div></div>
+              {r.stato==="aperta" && <div className="flex gap-2">{ricevuta?<><button disabled={loading} className="bg-green-700 text-white rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"accetta")}>Accetta</button><button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"rifiuta")}>Rifiuta</button></>:<button disabled={loading} className="border rounded px-3 py-2" onClick={()=>void rispondiCambio(r.id,"annulla")}>Annulla</button>}</div>}
+            </div>;
+          })}
+        </div>}
       </div>
 
       {amministratoreSistema && (
@@ -726,9 +475,9 @@ export default function SmartWorkingPresenze() {
                     {utentiCalendario.map((u) => {
                       const r = righe.find((x) => x.utente_id === u.id);
                       const presente = Boolean(r?.presenza);
-                      const richiestaInCorso = Boolean(r && presente && richiestaAperta &&
-                        richiestaAperta.richiedente_id === r.utente_id &&
-                        richiestaAperta.data_richiedente === r.data);
+                      const richiestaInCorso = Boolean(r && richieste.some(c=>c.stato==="aperta" &&
+                        (c.richiedente_id===r.utente_id || c.sostituto_id===r.utente_id) &&
+                        (c.data_richiedente===r.data || c.data_sostituto===r.data)));
                       const modificabile = Boolean(amministratoreSistema && r && !festivo &&
                         r.gruppo_id === gruppoSelezionato && r.anno === anno && r.mese === mese &&
                         r.studio_id === utenteLoggato?.studio_id && Boolean(utenteLoggato?.studio_id) &&

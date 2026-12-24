@@ -80,23 +80,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (membroError) throw membroError;
     if (!membro) return res.status(409).json({ error: "L'utente non appartiene più al gruppo attivo" });
 
-    // Non invalidare una richiesta di cambio già aperta rimuovendo
-    // la presenza per la quale è stata richiesta.
-    if (!presenza) {
-      const { data: aperte, error: aperteError } = await admin
-        .from("tbpresenze_smart_cambi_turno")
-        .select("id")
-        .eq("studio_id", profile.studio_id)
-        .eq("gruppo_id", gruppo_id)
-        .eq("richiedente_id", riga.utente_id)
-        .eq("data_richiedente", riga.data)
-        .eq("stato", "aperta")
-        .limit(1);
-      if (aperteError) throw aperteError;
-      if (aperte?.length) {
-        return res.status(409).json({ error: "Questa casella ha una richiesta di cambio turno aperta. Gestire prima la richiesta." });
-      }
-    }
+    // Ogni turno coinvolto in una richiesta nominativa è protetto dalla modifica manuale.
+    const {data:aperte,error:aperteError}=await admin.from("tbmobile_cambi_presenza" as any)
+      .select("id")
+      .eq("studio_id",profile.studio_id)
+      .eq("stato","aperta")
+      .or(`richiedente_id.eq.${riga.utente_id},sostituto_id.eq.${riga.utente_id}`)
+      .eq("data_richiedente", riga.data)
+      .limit(1);
+    if(aperteError) throw aperteError;
+    const {data:reciproche,error:reciprocheError}=await admin.from("tbmobile_cambi_presenza" as any)
+      .select("id").eq("studio_id",profile.studio_id).eq("stato","aperta")
+      .or(`richiedente_id.eq.${riga.utente_id},sostituto_id.eq.${riga.utente_id}`)
+      .eq("data_sostituto",riga.data).limit(1);
+    if(reciprocheError) throw reciprocheError;
+    if(aperte?.length||reciproche?.length)return res.status(409).json({error:"Questa casella è coinvolta in un cambio turno aperto. Gestire prima la richiesta."});
 
     if ((riga.presenza === true) !== presenza_attuale) {
       return res.status(409).json({ error: "La presenza è stata modificata nel frattempo. Aggiornare il calendario." });

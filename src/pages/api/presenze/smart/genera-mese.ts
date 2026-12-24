@@ -181,16 +181,24 @@ for (const day of days) {
   }
 }
 
-  await supabaseAdmin
+  // Le modifiche manuali e i cambi turno accettati sono eccezioni al
+  // planning automatico: non devono essere cancellati rigenerando il mese.
+  const {data:existing,error:existingError}=await supabaseAdmin
     .from("tbpresenze_smart_calendario")
-    .delete()
-    .eq("gruppo_id", gruppo_id)
-    .eq("anno", Number(anno))
-    .eq("mese", Number(mese));
-
+    .select("utente_id,data,generato_auto")
+    .eq("gruppo_id",gruppo_id).eq("anno",Number(anno)).eq("mese",Number(mese));
+  if(existingError)return res.status(500).json({error:existingError.message});
+  const preserved=new Set((existing||[]).filter(r=>r.generato_auto!==true).map(r=>`${r.utente_id}|${r.data}`));
+  const automaticRows=rows.filter(r=>!preserved.has(`${r.utente_id}|${r.data}`));
+  const {error:deleteError}=await supabaseAdmin
+    .from("tbpresenze_smart_calendario").delete()
+    .eq("gruppo_id",gruppo_id).eq("anno",Number(anno)).eq("mese",Number(mese))
+    .eq("generato_auto",true);
+  if(deleteError)return res.status(500).json({error:deleteError.message});
+  if(!automaticRows.length)return res.status(200).json({ok:true,righe:preserved.size});
   const { error: insertError } = await supabaseAdmin
     .from("tbpresenze_smart_calendario")
-    .insert(rows);
+    .insert(automaticRows);
 
   if (insertError) {
     return res.status(500).json({ error: insertError.message });

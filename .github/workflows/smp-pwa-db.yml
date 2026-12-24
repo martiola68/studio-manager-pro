@@ -1,8 +1,8 @@
-name: Apply SMP PWA save verification
+name: Apply SMP presence rules
 on:
   push:
     branches: [main]
-    paths: ['supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql']
+    paths: ['supabase/migrations/20261224100000_smp_presenze_settore.sql']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply only the mobile function update
+      - name: Apply shared presence functions
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SMP_DB_POOLER_HOST: ${{ vars.SMP_DB_POOLER_HOST }}
@@ -29,5 +29,5 @@ jobs:
             if PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c 'select 1' >/dev/null 2>&1; then found=1; break; fi
           done
           [ "$found" = 1 ]
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222124500_smp_pwa_presenza_verify.sql
-          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select position('Il valore non risulta registrato' in pg_get_functiondef('public.smp_mobile_presenza_salva(uuid,uuid,uuid,date,text,text)'::regprocedure)) > 0 as verifica_attiva;"
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224100000_smp_presenze_settore.sql
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" psql "$url" -v ON_ERROR_STOP=1 -c "select 'public.smp_payroll_presenze_salva(uuid,uuid,jsonb)'::regprocedure, 'public.smp_turno_scambiabile(uuid,uuid,date)'::regprocedure;"
